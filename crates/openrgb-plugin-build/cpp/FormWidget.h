@@ -23,6 +23,8 @@ class QTabWidget;
 
 // Layout property marking a grid-like (fill_fields) panel.
 inline constexpr const char* FILL_FIELDS = "orgb_fill_fields";
+// Widget property marking a panel whose labels are elided (Panel.elide).
+inline constexpr const char* ELIDE = "orgb_elide";
 
 class FormWidget : public QWidget
 {
@@ -59,6 +61,7 @@ private:
     QWidget*       buildInput(const nlohmann::json& item, const std::string& kind, QWidget* parent);
     QWidget*       buildPanel(const nlohmann::json& item, QWidget* parent);
     QWidget*       buildScroll(const nlohmann::json& item, QWidget* parent);
+    QWidget*       buildSplit(const nlohmann::json& item, QWidget* parent);
     QWidget*       buildTabs(const nlohmann::json& item, QWidget* parent);
     QWidget*       buildMenu(const nlohmann::json& item, QWidget* parent);
     QWidget*       buildTable(const nlohmann::json& item, QWidget* parent);

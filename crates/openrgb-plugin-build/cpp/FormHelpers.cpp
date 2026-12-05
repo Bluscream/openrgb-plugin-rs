@@ -371,6 +371,28 @@ QFont namedFont(const std::string& name, const QFont& fallback)
     return it == fonts().end() ? fallback : it->second;
 }
 
+ElideLabel::ElideLabel(const QString& text, QWidget* parent)
+    : QLabel(text, parent)
+{
+    setTextFormat(Qt::PlainText);
+    setWordWrap(false);
+    setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
+}
+
+QSize ElideLabel::minimumSizeHint() const
+{
+    return {fontMetrics().horizontalAdvance(QStringLiteral("W…")), QLabel::minimumSizeHint().height()};
+}
+
+void ElideLabel::paintEvent(QPaintEvent*)
+{
+    QPainter     painter(this);
+    const QRect  area = contentsRect();
+    const QString shown = fontMetrics().elidedText(text(), Qt::ElideRight, area.width());
+    painter.setPen(palette().color(isEnabled() ? QPalette::WindowText : QPalette::PlaceholderText));
+    painter.drawText(area, Qt::AlignLeft | Qt::AlignVCenter, shown);
+}
+
 RegexHighlighter::RegexHighlighter(std::vector<Rule> rules, QTextDocument* document)
     : QSyntaxHighlighter(document)
     , rules_(std::move(rules))

@@ -8,6 +8,7 @@
 #include <QColor>
 #include <QFont>
 #include <QImage>
+#include <QLabel>
 #include <QPushButton>
 #include <QRegularExpression>
 #include <QSlider>
@@ -124,6 +125,18 @@ private:
     bool   scale_;
     bool   interactive_;
     bool   fill_ = false;
+};
+
+// One-line label that cuts its (plain) text with "…" to the width it gets; QLabel's text()
+// and setText() keep the full text, so updates work as for any label.
+class ElideLabel : public QLabel
+{
+public:
+    ElideLabel(const QString& text, QWidget* parent = nullptr);
+    QSize minimumSizeHint() const override;
+
+protected:
+    void paintEvent(QPaintEvent* event) override;
 };
 
 // Application fonts registered by "font" items: name -> font (process-wide).

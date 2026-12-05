@@ -182,6 +182,10 @@ QWidget* FormWidget::buildItem(const nlohmann::json& item, QWidget* parent)
     {
         w = buildContainer(item, kind == "columns", parent);
     }
+    else if(kind == "label" && parent != nullptr && parent->property(ELIDE).toBool())
+    {
+        w = new ElideLabel(qs(item, "text"), parent);
+    }
     else if(kind == "label")
     {
         auto* l = new QLabel(qs(item, "text"), parent);
@@ -196,6 +200,10 @@ QWidget* FormWidget::buildItem(const nlohmann::json& item, QWidget* parent)
     else if(kind == "scroll")
     {
         w = buildScroll(item, parent);
+    }
+    else if(kind == "split")
+    {
+        w = buildSplit(item, parent);
     }
     else if(kind == "tabs")
     {

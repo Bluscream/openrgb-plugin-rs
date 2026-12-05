@@ -11,6 +11,7 @@
 #include <QMenu>
 #include <QPushButton>
 #include <QScrollArea>
+#include <QSplitter>
 #include <QTabBar>
 #include <QTabWidget>
 #include <QTimer>
@@ -102,12 +103,76 @@ QWidget* FormWidget::buildPanel(const nlohmann::json& item, QWidget* parent)
             form->setFieldGrowthPolicy(QFormLayout::AllNonFixedFieldsGrow);
         }
     }
+    panel->setProperty(ELIDE, item.value("elide", false));
     if(const int width = item.value("width", 0); width > 0)
     {
         panel->setFixedWidth(width);
     }
     replaceItems(panel, item.value("items", nlohmann::json::array()));
     return panel;
+}
+
+QWidget* FormWidget::buildSplit(const nlohmann::json& item, QWidget* parent)
+{
+    const std::string id       = item.value("id", std::string());
+    auto*             splitter = new QSplitter(item.value("vertical", false) ? Qt::Vertical : Qt::Horizontal, parent);
+    splitter->setChildrenCollapsible(false);
+    const auto items = item.value("items", nlohmann::json::array());
+    const auto mins  = item.value("min_sizes", nlohmann::json::array());
+    const auto sizes = item.value("sizes", nlohmann::json::array());
+    const bool vert  = splitter->orientation() == Qt::Vertical;
+    int        index = 0;
+    for(const auto& child : items)
+    {
+        QWidget* w = buildItem(child, splitter);
+        if(w == nullptr)
+        {
+            continue;
+        }
+        splitter->addWidget(w);
+        if(index < static_cast<int>(mins.size()) && mins[index].is_number() && mins[index].get<int>() > 0)
+        {
+            vert ? w->setMinimumHeight(mins[index].get<int>()) : w->setMinimumWidth(mins[index].get<int>());
+        }
+        // A fixed width from the item would defeat the handle: let the splitter size it.
+        if(!vert && w->maximumWidth() == w->minimumWidth() && w->minimumWidth() > 0)
+        {
+            w->setMaximumWidth(QWIDGETSIZE_MAX);
+        }
+        splitter->setStretchFactor(index, child.value("stretch", false) ? 1 : 0);
+        index++;
+    }
+    QList<int> initial;
+    bool       any = false;
+    for(int i = 0; i < splitter->count(); i++)
+    {
+        const int v = i < static_cast<int>(sizes.size()) && sizes[i].is_number() ? sizes[i].get<int>() : 0;
+        initial << std::max(v, 0);
+        any = any || v > 0;
+    }
+    if(any)
+    {
+        // Unset entries take what the others leave (QSplitter scales the list to fit).
+        for(int& v : initial)
+        {
+            v = v > 0 ? v : 10000;
+        }
+        splitter->setSizes(initial);
+    }
+    // Report once the handle has rested, not on every pixel.
+    auto* settle = new QTimer(splitter);
+    settle->setSingleShot(true);
+    settle->setInterval(300);
+    connect(splitter, &QSplitter::splitterMoved, settle, [settle] { settle->start(); });
+    connect(settle, &QTimer::timeout, this, [this, id, splitter] {
+        nlohmann::json value = nlohmann::json::array();
+        for(int s : splitter->sizes())
+        {
+            value.push_back(s);
+        }
+        emitEvent(id, "resized", {{"value", value}});
+    });
+    return splitter;
 }
 
 QWidget* FormWidget::buildScroll(const nlohmann::json& item, QWidget* parent)

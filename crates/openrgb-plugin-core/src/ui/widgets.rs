@@ -35,6 +35,29 @@ pub struct Panel {
     /// Fixed width in pixels (0: sized by its contents and the layout), e.g. a side column
     /// that must not shrink when the window does
     pub width: u32,
+    /// Labels directly inside stay on one line and are cut with "…" to the width they get
+    /// (plain text; put the full text in `tooltip`)
+    pub elide: bool,
+}
+
+/// Children side by side with draggable handles between them (`QSplitter`). Dragging
+/// reports `event == "resized"` with `value` = the pixel sizes of all children, once the
+/// handle has rested for a moment (not on every pixel).
+#[derive(Debug, Clone, Default, Serialize)]
+pub struct Split {
+    /// Id
+    pub id: String,
+    /// Children, left to right (top to bottom with `vertical`)
+    pub items: Vec<Item>,
+    /// Initial sizes in pixels, one per child (empty or 0: let Qt decide); children with
+    /// `stretch` share the window growth
+    pub sizes: Vec<u32>,
+    /// Minimum sizes in pixels, one per child (missing or 0: the child's own minimum)
+    pub min_sizes: Vec<u32>,
+    /// Stack the children vertically
+    pub vertical: bool,
+    /// Grow in the parent's direction
+    pub stretch: bool,
 }
 
 /// Scrollable vertical container whose children can be replaced with

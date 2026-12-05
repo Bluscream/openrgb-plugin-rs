@@ -12,7 +12,7 @@ mod window;
 pub use update::{Event, Update};
 pub use widgets::{
     Canvas, ColorList, ColorPick, Combo, Float, FontFile, Highlight, ListRow, ListView, Menu,
-    MenuEntry, Page, Panel, Range, Scroll, Slider, Tabs, TextArea, Toggle, Tool,
+    MenuEntry, Page, Panel, Range, Scroll, Slider, Split, Tabs, TextArea, Toggle, Tool,
 };
 pub use window::{FileDialog, Image, TrayMenu, Window};
 
@@ -171,6 +171,8 @@ pub enum Item {
     Range(Range),
     /// Registers an application font (see [`FontFile`]); takes no space.
     Font(FontFile),
+    /// Resizable columns (or rows) with splitter handles.
+    Split(Split),
 }
 
 /// A table row.
@@ -260,6 +262,33 @@ mod tests {
             .unwrap();
             assert_eq!(json["data"], b64);
         }
+    }
+
+    #[test]
+    fn splits_serialize_sizes() {
+        let json = serde_json::to_value(Item::Split(Split {
+            id: "cols".into(),
+            items: vec![Item::Panel(Panel::default())],
+            sizes: vec![240, 0, 380],
+            min_sizes: vec![200, 360, 260],
+            stretch: true,
+            ..Split::default()
+        }))
+        .unwrap();
+        assert_eq!(json["kind"], "split");
+        assert_eq!(json["sizes"], serde_json::json!([240, 0, 380]));
+        assert_eq!(json["min_sizes"], serde_json::json!([200, 360, 260]));
+        assert_eq!(json["vertical"], false);
+        let e: Event =
+            serde_json::from_str(r#"{"id":"cols","event":"resized","value":[250,600,400]}"#)
+                .unwrap();
+        assert_eq!(e.value, Some(serde_json::json!([250, 600, 400])));
+        let p = serde_json::to_value(Item::Panel(Panel {
+            elide: true,
+            ..Panel::default()
+        }))
+        .unwrap();
+        assert_eq!(p["elide"], true);
     }
 
     #[test]
