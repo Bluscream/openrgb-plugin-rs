@@ -26,6 +26,23 @@ pub enum Item {
         /// Children
         items: Vec<Item>,
     },
+    /// Children side by side, left to right. Children with `stretch: true` share the spare
+    /// width; the others keep their natural width and sit at the top. Typical use: settings on
+    /// the left, a table on the right.
+    Columns {
+        /// Grow vertically
+        stretch: bool,
+        /// Children
+        items: Vec<Item>,
+    },
+    /// Children stacked vertically without a frame, e.g. two tables in one column of
+    /// [`Item::Columns`].
+    Stack {
+        /// Grow (vertically in a stack, horizontally in columns)
+        stretch: bool,
+        /// Children
+        items: Vec<Item>,
+    },
     /// Read-only text.
     Label {
         /// Id for updates (may be empty)
@@ -222,6 +239,23 @@ mod tests {
         assert_eq!(
             json,
             serde_json::json!({"kind": "button", "id": "save", "label": "Save"})
+        );
+    }
+
+    #[test]
+    fn layout_items_nest() {
+        let json = serde_json::to_value(Item::Columns {
+            stretch: true,
+            items: vec![Item::Stack {
+                stretch: false,
+                items: vec![],
+            }],
+        })
+        .unwrap();
+        assert_eq!(
+            json,
+            serde_json::json!({"kind": "columns", "stretch": true,
+                               "items": [{"kind": "stack", "stretch": false, "items": []}]})
         );
     }
 

@@ -28,6 +28,7 @@ public:
 private:
     void           build(const nlohmann::json& items, QLayout* layout, QWidget* parent);
     QWidget*       buildItem(const nlohmann::json& item, QWidget* parent);
+    QWidget*       buildContainer(const nlohmann::json& item, bool horizontal, QWidget* parent);
     void           fillTable(QTableWidget* table, const nlohmann::json& rows);
     void           emitEvent(const std::string& id, const std::string& event, nlohmann::json extra = {});
     nlohmann::json values() const;

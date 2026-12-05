@@ -20,6 +20,19 @@ QString qs(const nlohmann::json& j, const char* key)
 {
     return QString::fromStdString(j.value(key, std::string()));
 }
+
+// Text inputs get a usable width even in a compact column (URLs, tokens).
+constexpr int MIN_TEXT_WIDTH = 260;
+
+bool stretches(const nlohmann::json& item)
+{
+    return item.value("stretch", false);
+}
+
+bool anyStretches(const nlohmann::json& items)
+{
+    return std::any_of(items.begin(), items.end(), stretches);
+}
 }
 
 FormWidget::FormWidget(const nlohmann::json& form, EventSink sink, QWidget* parent)
@@ -31,9 +44,7 @@ FormWidget::FormWidget(const nlohmann::json& form, EventSink sink, QWidget* pare
     build(items, layout, this);
 
     // Keep items at the top unless one of them is meant to take the free space.
-    const bool anyStretch = std::any_of(items.begin(), items.end(),
-                                        [](const nlohmann::json& i) { return i.value("stretch", false); });
-    if(!anyStretch)
+    if(!anyStretches(items))
     {
         layout->addStretch(1);
     }
@@ -61,9 +72,34 @@ void FormWidget::build(const nlohmann::json& items, QLayout* layout, QWidget* pa
         }
         else if(box != nullptr)
         {
-            box->addWidget(w, item.value("stretch", false) ? 1 : 0);
+            const bool       stretch    = stretches(item);
+            const bool       horizontal = box->direction() == QBoxLayout::LeftToRight;
+            Qt::Alignment    align;
+            if(horizontal && !stretch)
+            {
+                align = Qt::AlignTop;   // compact column next to a taller one
+            }
+            else if(!horizontal && kind == "button")
+            {
+                align = Qt::AlignLeft;  // buttons keep their natural width
+            }
+            box->addWidget(w, stretch ? 1 : 0, align);
         }
     }
+}
+
+QWidget* FormWidget::buildContainer(const nlohmann::json& item, bool horizontal, QWidget* parent)
+{
+    auto* container = new QWidget(parent);
+    auto* layout    = new QBoxLayout(horizontal ? QBoxLayout::LeftToRight : QBoxLayout::TopToBottom, container);
+    layout->setContentsMargins(0, 0, 0, 0);
+    const auto items = item.value("items", nlohmann::json::array());
+    build(items, layout, container);
+    if(!horizontal && !anyStretches(items))
+    {
+        layout->addStretch(1);
+    }
+    return container;
 }
 
 QWidget* FormWidget::buildItem(const nlohmann::json& item, QWidget* parent)
@@ -80,6 +116,10 @@ QWidget* FormWidget::buildItem(const nlohmann::json& item, QWidget* parent)
         build(item.value("items", nlohmann::json::array()), inner, group);
         w = group;
     }
+    else if(kind == "columns" || kind == "stack")
+    {
+        w = buildContainer(item, kind == "columns", parent);
+    }
     else if(kind == "label")
     {
         auto* l = new QLabel(qs(item, "text"), parent);
@@ -94,6 +134,7 @@ QWidget* FormWidget::buildItem(const nlohmann::json& item, QWidget* parent)
         {
             e->setEchoMode(QLineEdit::Password);
         }
+        e->setMinimumWidth(MIN_TEXT_WIDTH);
         w = e;
     }
     else if(kind == "int")
@@ -103,6 +144,9 @@ QWidget* FormWidget::buildItem(const nlohmann::json& item, QWidget* parent)
         s->setSingleStep(item.value("step", 1));
         s->setSuffix(qs(item, "suffix"));
         s->setValue(item.value("value", 0));
+        // A number needs no full row; Fixed also keeps QFormLayout from growing it.
+        s->setSizePolicy(QSizePolicy::Fixed, QSizePolicy::Fixed);
+        s->setMinimumWidth(s->sizeHint().width() + 24);
         w = s;
     }
     else if(kind == "check")
@@ -115,6 +159,8 @@ QWidget* FormWidget::buildItem(const nlohmann::json& item, QWidget* parent)
     {
         auto* b = new QPushButton(qs(item, "label"), parent);
         connect(b, &QPushButton::clicked, this, [this, id] { emitEvent(id, "clicked"); });
+        b->setSizePolicy(QSizePolicy::Fixed, QSizePolicy::Fixed);
+        b->setMinimumWidth(b->sizeHint().width() + 24);
         w = b;
     }
     else if(kind == "table")
