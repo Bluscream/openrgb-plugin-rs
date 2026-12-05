@@ -123,12 +123,7 @@ void ColorListWidget::resize(int count)
     }
     while(static_cast<int>(buttons_.size()) < count)
     {
-        auto* b = new ColorButton(this);
-        // New entries start as a copy of the last colour, so growing the list stays coherent.
-        if(!buttons_.empty())
-        {
-            b->setColor(buttons_.back()->color());
-        }
+        auto* b = new ColorButton(this);   // new entries start black
         b->onChanged = [this](const QColor&) {
             if(onChanged)
             {

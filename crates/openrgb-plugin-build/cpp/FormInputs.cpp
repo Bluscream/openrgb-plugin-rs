@@ -237,6 +237,13 @@ QWidget* FormWidget::buildInput(const nlohmann::json& item, const std::string& k
         });
         return l;
     }
+    if(kind == "tool")
+    {
+        auto* t = new QToolButton(parent);
+        t->setText(qs(item, "label"));
+        connect(t, &QToolButton::clicked, this, [this, id] { emitEvent(id, "clicked"); });
+        return t;
+    }
     if(kind == "toggle")
     {
         auto* t = new QToolButton(parent);
@@ -423,6 +430,10 @@ nlohmann::json FormWidget::valueOf(const Entry& entry) const
     if(entry.kind == "toggle")
     {
         return static_cast<QToolButton*>(w)->isChecked();
+    }
+    if(entry.kind == "tool")
+    {
+        return nullptr;
     }
     if(auto* sl = qobject_cast<QSlider*>(w))
     {

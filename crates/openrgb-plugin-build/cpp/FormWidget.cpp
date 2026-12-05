@@ -52,7 +52,7 @@ bool labelled(const std::string& kind)
 // Kinds that keep their natural width in vertical stacks.
 bool compact(const std::string& kind)
 {
-    return kind == "button" || kind == "menu" || kind == "toggle" || kind == "color";
+    return kind == "button" || kind == "menu" || kind == "toggle" || kind == "tool" || kind == "color";
 }
 }
 
@@ -89,14 +89,15 @@ void FormWidget::build(const nlohmann::json& items, QLayout* layout, QWidget* pa
 
         if(form != nullptr)
         {
-            labelled(kind) ? form->addRow(label, w) : form->addRow(QString(), w);
+            const bool row_label = labelled(kind) || (kind == "panel" && !label.isEmpty());
+            row_label ? form->addRow(label, w) : form->addRow(QString(), w);
         }
         else if(box != nullptr)
         {
             const bool    stretch    = stretches(item);
             const bool    horizontal = box->direction() == QBoxLayout::LeftToRight;
             Qt::Alignment align;
-            if(horizontal && !stretch)
+            if(horizontal && !stretch && !item.value("fill", false))
             {
                 align = Qt::AlignTop;   // compact column next to a taller one
             }
@@ -182,9 +183,16 @@ QWidget* FormWidget::buildItem(const nlohmann::json& item, QWidget* parent)
         if(item.contains("tooltip"))
         {
             w->setToolTip(qs(item, "tooltip"));
+            // Symbol-only buttons read their tooltip to screen readers and UI automation.
+            if(!qs(item, "tooltip").isEmpty() && (kind == "tool" || kind == "toggle"))
+            {
+                w->setAccessibleName(qs(item, "tooltip"));
+            }
         }
         if(!id.empty())
         {
+            // Exposed as the UI Automation id, so tests and tools can address items by id.
+            w->setObjectName(QString::fromStdString(id));
             widgets_[id] = Entry{w, kind};
         }
     }

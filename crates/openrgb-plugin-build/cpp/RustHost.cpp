@@ -78,11 +78,13 @@ nlohmann::json zonesJson(RGBControllerInterface* c)
 
 void RustPlugin::runOnGui(std::function<void()> fn, bool wait)
 {
-    if(QThread::currentThread() == thread())
+    if(wait && QThread::currentThread() == thread())
     {
         fn();
         return;
     }
+    // Not waiting: always queue, also from the GUI thread, so updates sent while the tab or a
+    // window is being built apply once it exists, in order.
     QMetaObject::invokeMethod(this, std::move(fn), wait ? Qt::BlockingQueuedConnection : Qt::QueuedConnection);
 }
 

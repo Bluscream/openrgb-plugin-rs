@@ -6,6 +6,8 @@ use serde::Serialize;
 
 /// Container whose children can be replaced with [`super::Update::items`].
 #[derive(Debug, Clone, Default, Serialize)]
+// Independent layout switches of a serialized description, not a state machine.
+#[allow(clippy::struct_excessive_bools)]
 pub struct Panel {
     /// Id for updates (may be empty)
     pub id: String,
@@ -17,6 +19,10 @@ pub struct Panel {
     pub form: bool,
     /// Grow in the parent's direction
     pub stretch: bool,
+    /// In a row of columns: take the full height even without `stretch`
+    pub fill: bool,
+    /// Row label when the panel sits in a form (label/field) layout
+    pub label: String,
     /// Children
     pub items: Vec<Item>,
 }
@@ -212,6 +218,8 @@ pub struct Tabs {
     pub current: String,
     /// Grow vertically
     pub stretch: bool,
+    /// Where the tabs sit: `"north"` (default, empty), `"south"`, `"west"` or `"east"`
+    pub position: String,
 }
 
 /// A menu entry; entries with children are submenus, entries with an empty label separators.
@@ -292,6 +300,17 @@ pub struct Toggle {
     pub label: String,
     /// Checked
     pub value: bool,
+    /// Tooltip
+    pub tooltip: String,
+}
+
+/// Compact tool button; clicking reports `event == "clicked"`.
+#[derive(Debug, Clone, Default, Serialize)]
+pub struct Tool {
+    /// Id
+    pub id: String,
+    /// Text (often a single symbol)
+    pub label: String,
     /// Tooltip
     pub tooltip: String,
 }

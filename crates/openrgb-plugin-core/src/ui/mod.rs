@@ -12,7 +12,7 @@ mod window;
 pub use update::{Event, Update};
 pub use widgets::{
     Canvas, ColorList, ColorPick, Combo, Float, Highlight, ListRow, ListView, Menu, MenuEntry,
-    Page, Panel, Range, Scroll, Slider, Tabs, TextArea, Toggle,
+    Page, Panel, Range, Scroll, Slider, Tabs, TextArea, Toggle, Tool,
 };
 pub use window::{FileDialog, Image, TrayMenu, Window};
 
@@ -165,6 +165,8 @@ pub enum Item {
     List(ListView),
     /// Checkable tool button.
     Toggle(Toggle),
+    /// Compact tool button (icon-like text) with a tooltip; clicking reports `"clicked"`.
+    Tool(Tool),
     /// Two-handle range (shown as two linked sliders).
     Range(Range),
 }

@@ -145,6 +145,19 @@ QWidget* FormWidget::buildTabs(const nlohmann::json& item, QWidget* parent)
 {
     const std::string id   = item.value("id", std::string());
     auto*             tabs = new QTabWidget(parent);
+    const std::string position = item.value("position", std::string());
+    if(position == "west")
+    {
+        tabs->setTabPosition(QTabWidget::West);
+    }
+    else if(position == "east")
+    {
+        tabs->setTabPosition(QTabWidget::East);
+    }
+    else if(position == "south")
+    {
+        tabs->setTabPosition(QTabWidget::South);
+    }
     updatePages(tabs, item.value("pages", nlohmann::json::array()));
     setCurrentPage(tabs, item.value("current", std::string()));
     connect(tabs, &QTabWidget::currentChanged, this, [this, tabs, id](int index) {
@@ -276,16 +289,23 @@ QWidget* FormWidget::buildMenu(const nlohmann::json& item, QWidget* parent)
         copy->setVisible(false);
         results.push_back(copy);
     }
-    connect(search, &QLineEdit::textChanged, menu, [top, results](const QString& text) {
+    QAction* none = menu->addAction(QObject::tr("No results"));
+    none->setEnabled(false);
+    none->setVisible(false);
+    connect(search, &QLineEdit::textChanged, menu, [top, results, none](const QString& text) {
         const bool searching = !text.trimmed().isEmpty();
+        bool       any       = false;
         for(QAction* a : top)
         {
             a->setVisible(!searching);
         }
         for(QAction* a : results)
         {
-            a->setVisible(searching && a->text().contains(text.trimmed(), Qt::CaseInsensitive));
+            const bool match = searching && a->text().contains(text.trimmed(), Qt::CaseInsensitive);
+            a->setVisible(match);
+            any = any || match;
         }
+        none->setVisible(searching && !any);
     });
     connect(menu, &QMenu::aboutToShow, menu, [search] {
         search->clear();
