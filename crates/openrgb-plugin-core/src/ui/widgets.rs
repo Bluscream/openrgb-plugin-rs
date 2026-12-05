@@ -30,6 +30,8 @@ pub struct Panel {
     /// Grid-like rows, as in Qt Designer grid layouts: inputs, buttons and menus fill the
     /// width they get, and in a form layout items without a row label span both columns
     pub fill_fields: bool,
+    /// Tooltip over the whole panel (e.g. the full text of an elided label inside it)
+    pub tooltip: String,
 }
 
 /// Scrollable vertical container whose children can be replaced with
