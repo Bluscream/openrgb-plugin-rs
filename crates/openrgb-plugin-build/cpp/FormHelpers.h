@@ -4,7 +4,9 @@
 // (the build runs moc on RustPlugin.h only); they report changes through std::function.
 #pragma once
 
+#include <QByteArray>
 #include <QColor>
+#include <QFont>
 #include <QImage>
 #include <QPushButton>
 #include <QRegularExpression>
@@ -67,32 +69,44 @@ private:
     int                       max_;
 };
 
-// Two linked sliders: low <= high.
-class RangeWidget : public QWidget
+// One horizontal slider with two handles (like ctkRangeSlider): low <= high. Drag a handle,
+// or click the groove to move the nearer handle there.
+class RangeWidget : public QSlider
 {
 public:
     RangeWidget(int min, int max, QWidget* parent = nullptr);
 
-    int  low() const;
-    int  high() const;
+    int  low() const { return low_; }
+    int  high() const { return high_; }
     void setValues(int low, int high);   // no callback
 
     std::function<void()> onChanged;
 
+protected:
+    void paintEvent(QPaintEvent* event) override;
+    void mousePressEvent(QMouseEvent* event) override;
+    void mouseMoveEvent(QMouseEvent* event) override;
+    void mouseReleaseEvent(QMouseEvent* event) override;
+
 private:
-    ValueSlider* low_;
-    ValueSlider* high_;
-    bool         quiet_ = false;
+    QRect handleRect(int value) const;
+    int   valueAt(int x) const;
+    void  move(int value);
+
+    int low_     = 0;
+    int high_    = 0;
+    int pressed_ = -1;   // 0: low handle, 1: high handle
 };
 
-// Paints a QImage, scaled with its aspect ratio kept or 1:1; optionally reports the mouse in
-// image pixel coordinates.
+// Paints a QImage, scaled with its aspect ratio kept or 1:1 (or stretched over the whole area
+// with fill); optionally reports the mouse in image pixel coordinates.
 class CanvasWidget : public QWidget
 {
 public:
     CanvasWidget(bool scale, bool interactive, QWidget* parent = nullptr);
 
     void setImage(const QImage& image);
+    void setFill(bool fill) { fill_ = fill; }
 
     std::function<void(const char* phase, int x, int y)> onMouse;
 
@@ -109,7 +123,12 @@ private:
     QImage image_;
     bool   scale_;
     bool   interactive_;
+    bool   fill_ = false;
 };
+
+// Application fonts registered by "font" items: name -> font (process-wide).
+void  registerFont(const std::string& name, const QByteArray& data, int point_size);
+QFont namedFont(const std::string& name, const QFont& fallback);
 
 // Applies regex rules: every match is drawn in the rule's colour.
 class RegexHighlighter : public QSyntaxHighlighter

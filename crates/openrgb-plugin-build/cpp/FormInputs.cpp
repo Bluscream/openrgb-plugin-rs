@@ -221,6 +221,7 @@ QWidget* FormWidget::buildInput(const nlohmann::json& item, const std::string& k
     {
         auto* c = new CanvasWidget(item.value("scale", false), item.value("interactive", false), parent);
         c->setMinimumSize(clampInt(item, "width", 0), clampInt(item, "height", 0));
+        c->setFill(item.value("fill", false));
         c->onMouse = [this, id](const char* phase, int x, int y) {
             emitEvent(id, "mouse", {{"key", phase}, {"value", {{"x", x}, {"y", y}}}});
         };
@@ -241,6 +242,7 @@ QWidget* FormWidget::buildInput(const nlohmann::json& item, const std::string& k
     {
         auto* t = new QToolButton(parent);
         t->setText(qs(item, "label"));
+        t->setFont(namedFont(item.value("font", std::string()), t->font()));
         connect(t, &QToolButton::clicked, this, [this, id] { emitEvent(id, "clicked"); });
         return t;
     }
@@ -248,6 +250,7 @@ QWidget* FormWidget::buildInput(const nlohmann::json& item, const std::string& k
     {
         auto* t = new QToolButton(parent);
         t->setText(qs(item, "label"));
+        t->setFont(namedFont(item.value("font", std::string()), t->font()));
         t->setCheckable(true);
         t->setChecked(item.value("value", false));
         connect(t, &QToolButton::toggled, this, [this, id](bool v) { emitChanged(id, v); });
@@ -259,6 +262,12 @@ QWidget* FormWidget::buildInput(const nlohmann::json& item, const std::string& k
         r->setValues(clampInt(item, "low", 0), clampInt(item, "high", 100));
         r->onChanged = [this, id, r] { emitChanged(id, nlohmann::json::array({r->low(), r->high()})); };
         return r;
+    }
+    if(kind == "font")
+    {
+        const std::string data = item.value("data", std::string());
+        registerFont(item.value("name", std::string()), QByteArray::fromBase64(QByteArray::fromStdString(data)),
+                     clampInt(item, "size", 0));
     }
     return nullptr;
 }
@@ -349,7 +358,7 @@ void FormWidget::applyValue(const Entry& entry, const nlohmann::json& value)
     {
         t->setChecked(value.get<bool>());
     }
-    else if(auto* sl = qobject_cast<QSlider*>(w); sl && value.is_number())
+    else if(auto* sl = qobject_cast<QSlider*>(w); sl && value.is_number() && dynamic_cast<RangeWidget*>(w) == nullptr)
     {
         sl->setValue(value.get<int>());
     }
@@ -435,6 +444,10 @@ nlohmann::json FormWidget::valueOf(const Entry& entry) const
     {
         return nullptr;
     }
+    if(auto* r = dynamic_cast<RangeWidget*>(w))   // a QSlider too: before the slider case
+    {
+        return nlohmann::json::array({r->low(), r->high()});
+    }
     if(auto* sl = qobject_cast<QSlider*>(w))
     {
         return sl->value();
@@ -459,10 +472,6 @@ nlohmann::json FormWidget::valueOf(const Entry& entry) const
     if(auto* cs = dynamic_cast<ColorListWidget*>(w))
     {
         return hexList(cs->colors());
-    }
-    if(auto* r = dynamic_cast<RangeWidget*>(w))
-    {
-        return nlohmann::json::array({r->low(), r->high()});
     }
     return nullptr;
 }

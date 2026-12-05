@@ -3,7 +3,10 @@
 
 #include <QColorDialog>
 #include <QCursor>
+#include <QFontDatabase>
 #include <QHBoxLayout>
+#include <QStyle>
+#include <QStyleOptionSlider>
 #include <QMouseEvent>
 #include <QPainter>
 #include <QSpinBox>
@@ -11,6 +14,7 @@
 #include <QVBoxLayout>
 
 #include <algorithm>
+#include <map>
 
 namespace orgb_form
 {
@@ -136,46 +140,130 @@ void ColorListWidget::resize(int count)
 }
 
 RangeWidget::RangeWidget(int min, int max, QWidget* parent)
-    : QWidget(parent)
-    , low_(new ValueSlider(Qt::Horizontal, this))
-    , high_(new ValueSlider(Qt::Horizontal, this))
+    : QSlider(Qt::Horizontal, parent)
 {
-    auto* layout = new QVBoxLayout(this);
-    layout->setContentsMargins(0, 0, 0, 0);
-    layout->addWidget(low_);
-    layout->addWidget(high_);
-    low_->setRange(min, max);
-    high_->setRange(min, max);
-    high_->setValue(max);
-    const auto changed = [this](bool low_moved) {
-        if(quiet_)
-        {
-            return;
-        }
-        quiet_ = true;
-        if(low_->value() > high_->value())
-        {
-            low_moved ? high_->setValue(low_->value()) : low_->setValue(high_->value());
-        }
-        quiet_ = false;
+    setRange(min, max);
+    low_  = minimum();
+    high_ = maximum();
+}
+
+void RangeWidget::setValues(int low, int high)
+{
+    low_  = std::clamp(std::min(low, high), minimum(), maximum());
+    high_ = std::clamp(std::max(low, high), minimum(), maximum());
+    update();
+}
+
+QRect RangeWidget::handleRect(int value) const
+{
+    QStyleOptionSlider opt;
+    initStyleOption(&opt);
+    opt.sliderPosition = value;
+    opt.sliderValue    = value;
+    return style()->subControlRect(QStyle::CC_Slider, &opt, QStyle::SC_SliderHandle, this);
+}
+
+int RangeWidget::valueAt(int x) const
+{
+    QStyleOptionSlider opt;
+    initStyleOption(&opt);
+    const QRect groove = style()->subControlRect(QStyle::CC_Slider, &opt, QStyle::SC_SliderGroove, this);
+    const int   handle = handleRect(minimum()).width();
+    const int   span   = std::max(1, groove.width() - handle);
+    return QStyle::sliderValueFromPosition(minimum(), maximum(), x - groove.x() - handle / 2, span);
+}
+
+void RangeWidget::paintEvent(QPaintEvent*)
+{
+    QPainter           painter(this);
+    QStyleOptionSlider opt;
+    initStyleOption(&opt);
+
+    // Groove only, then the selected span, then both handles.
+    opt.subControls = QStyle::SC_SliderGroove;
+    style()->drawComplexControl(QStyle::CC_Slider, &opt, &painter, this);
+
+    const QRect groove = style()->subControlRect(QStyle::CC_Slider, &opt, QStyle::SC_SliderGroove, this);
+    const QRect a      = handleRect(low_);
+    const QRect b      = handleRect(high_);
+    const int   thick  = std::max(2, groove.height() / 3);
+    QRect       span(QPoint(a.center().x(), groove.center().y() - thick / 2), QPoint(b.center().x(), groove.center().y() + thick / 2));
+    painter.fillRect(span, palette().color(isEnabled() ? QPalette::Highlight : QPalette::Mid));
+
+    for(int value : {low_, high_})
+    {
+        QStyleOptionSlider h;
+        initStyleOption(&h);
+        h.subControls    = QStyle::SC_SliderHandle;
+        h.sliderPosition = value;
+        h.sliderValue    = value;
+        style()->drawComplexControl(QStyle::CC_Slider, &h, &painter, this);
+    }
+}
+
+void RangeWidget::mousePressEvent(QMouseEvent* event)
+{
+    if(event->button() != Qt::LeftButton)
+    {
+        event->ignore();
+        return;
+    }
+    const QPoint p = event->position().toPoint();
+    if(handleRect(high_).contains(p) && !handleRect(low_).contains(p))
+    {
+        pressed_ = 1;
+    }
+    else if(handleRect(low_).contains(p))
+    {
+        // Both handles at the top end: only the low one can move away.
+        pressed_ = (low_ == high_ && low_ == minimum()) ? 1 : 0;
+    }
+    else
+    {
+        const int v = valueAt(p.x());
+        pressed_    = std::abs(v - low_) <= std::abs(v - high_) ? 0 : 1;
+        move(v);
+    }
+    event->accept();
+}
+
+void RangeWidget::mouseMoveEvent(QMouseEvent* event)
+{
+    if(pressed_ < 0)
+    {
+        event->ignore();
+        return;
+    }
+    move(valueAt(event->position().toPoint().x()));
+    QToolTip::showText(QCursor::pos(), QString("%1 - %2").arg(low_).arg(high_), this);
+    event->accept();
+}
+
+void RangeWidget::mouseReleaseEvent(QMouseEvent* event)
+{
+    pressed_ = -1;
+    event->accept();
+}
+
+void RangeWidget::move(int value)
+{
+    const int old_low = low_, old_high = high_;
+    if(pressed_ == 0)
+    {
+        low_ = std::clamp(value, minimum(), high_);
+    }
+    else if(pressed_ == 1)
+    {
+        high_ = std::clamp(value, low_, maximum());
+    }
+    if(low_ != old_low || high_ != old_high)
+    {
+        update();
         if(onChanged)
         {
             onChanged();
         }
-    };
-    connect(low_, &QSlider::valueChanged, this, [changed] { changed(true); });
-    connect(high_, &QSlider::valueChanged, this, [changed] { changed(false); });
-}
-
-int RangeWidget::low() const { return low_->value(); }
-int RangeWidget::high() const { return high_->value(); }
-
-void RangeWidget::setValues(int low, int high)
-{
-    quiet_ = true;
-    low_->setValue(std::min(low, high));
-    high_->setValue(std::max(low, high));
-    quiet_ = false;
+    }
 }
 
 CanvasWidget::CanvasWidget(bool scale, bool interactive, QWidget* parent)
@@ -205,6 +293,10 @@ QRect CanvasWidget::target() const
     if(!scale_)
     {
         return QRect(QPoint(0, 0), image_.size());
+    }
+    if(fill_)
+    {
+        return rect();
     }
     QSize size = image_.size().scaled(this->size(), Qt::KeepAspectRatio);
     return QRect(QPoint((width() - size.width()) / 2, (height() - size.height()) / 2), size);
@@ -238,6 +330,46 @@ void CanvasWidget::report(const char* phase, QMouseEvent* event)
 void CanvasWidget::mousePressEvent(QMouseEvent* event) { report("press", event); }
 void CanvasWidget::mouseMoveEvent(QMouseEvent* event) { report("move", event); }
 void CanvasWidget::mouseReleaseEvent(QMouseEvent* event) { report("release", event); }
+
+namespace
+{
+std::map<std::string, QFont>& fonts()
+{
+    static std::map<std::string, QFont> registry;
+    return registry;
+}
+}
+
+void registerFont(const std::string& name, const QByteArray& data, int point_size)
+{
+    if(name.empty() || data.isEmpty() || fonts().count(name) > 0)
+    {
+        return;
+    }
+    const int id = QFontDatabase::addApplicationFontFromData(data);
+    if(id < 0)
+    {
+        return;
+    }
+    const QStringList families = QFontDatabase::applicationFontFamilies(id);
+    if(families.isEmpty())
+    {
+        return;
+    }
+    QFont font(families.at(0));
+    if(point_size > 0)
+    {
+        font.setPointSize(point_size);
+    }
+    font.setStyleStrategy(QFont::PreferAntialias);
+    fonts()[name] = font;
+}
+
+QFont namedFont(const std::string& name, const QFont& fallback)
+{
+    const auto it = fonts().find(name);
+    return it == fonts().end() ? fallback : it->second;
+}
 
 RegexHighlighter::RegexHighlighter(std::vector<Rule> rules, QTextDocument* document)
     : QSyntaxHighlighter(document)

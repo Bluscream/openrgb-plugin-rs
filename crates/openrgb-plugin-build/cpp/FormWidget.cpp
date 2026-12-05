@@ -54,6 +54,13 @@ bool compact(const std::string& kind)
 {
     return kind == "button" || kind == "menu" || kind == "toggle" || kind == "tool" || kind == "color";
 }
+
+// Kinds that fill their cell in grid-like (fill_fields) panels.
+bool fills(const std::string& kind)
+{
+    static const char* kinds[] = {"text", "password", "int", "float", "combo", "button", "menu", "canvas"};
+    return std::any_of(std::begin(kinds), std::end(kinds), [&](const char* k) { return kind == k; });
+}
 }
 
 FormWidget::FormWidget(const nlohmann::json& form, EventSink sink, bool live_events, QWidget* parent)
@@ -74,8 +81,9 @@ FormWidget::FormWidget(const nlohmann::json& form, EventSink sink, bool live_eve
 
 void FormWidget::build(const nlohmann::json& items, QLayout* layout, QWidget* parent)
 {
-    auto* form = qobject_cast<QFormLayout*>(layout);
-    auto* box  = qobject_cast<QBoxLayout*>(layout);
+    auto*      form = qobject_cast<QFormLayout*>(layout);
+    auto*      box  = qobject_cast<QBoxLayout*>(layout);
+    const bool fill = layout->property(FILL_FIELDS).toBool();
 
     for(const auto& item : items)
     {
@@ -84,28 +92,60 @@ void FormWidget::build(const nlohmann::json& items, QLayout* layout, QWidget* pa
         {
             continue;
         }
-        const std::string kind  = item.value("kind", std::string());
-        const QString     label = qs(item, "label");
+        const std::string kind    = item.value("kind", std::string());
+        const QString     label   = qs(item, "label");
+        const bool        stretch = stretches(item);
+
+        if(fill && fills(kind))
+        {
+            w->setSizePolicy(QSizePolicy::Expanding, w->sizePolicy().verticalPolicy());
+        }
+        else if(stretch && compact(kind) && box != nullptr && box->direction() == QBoxLayout::LeftToRight)
+        {
+            w->setSizePolicy(QSizePolicy::Expanding, w->sizePolicy().verticalPolicy());
+        }
 
         if(form != nullptr)
         {
             const bool row_label = labelled(kind) || (kind == "panel" && !label.isEmpty());
-            row_label ? form->addRow(label, w) : form->addRow(QString(), w);
+            if(row_label)
+            {
+                form->addRow(label, w);
+            }
+            else
+            {
+                // Grid-like panels let unlabelled items span both columns.
+                fill ? form->addRow(w) : form->addRow(QString(), w);
+            }
         }
         else if(box != nullptr)
         {
-            const bool    stretch    = stretches(item);
             const bool    horizontal = box->direction() == QBoxLayout::LeftToRight;
             Qt::Alignment align;
-            if(horizontal && !stretch && !item.value("fill", false))
+            int           factor = stretch ? 1 : 0;
+            if(fill && horizontal)
+            {
+                // A grid row: equal cells, the full height; fixed-width items sit centred
+                // (vertical sliders) or at the start of their cell.
+                factor = 1;
+                if(kind == "slider" && item.value("vertical", false))
+                {
+                    align = Qt::AlignHCenter;
+                }
+                else if(!fills(kind) && (compact(kind) || kind == "check" || kind == "label"))
+                {
+                    align = Qt::AlignLeft;
+                }
+            }
+            else if(horizontal && !stretch && !item.value("fill", false))
             {
                 align = Qt::AlignTop;   // compact column next to a taller one
             }
-            else if(!horizontal && compact(kind))
+            else if(!horizontal && compact(kind) && !fill)
             {
                 align = Qt::AlignLeft;  // buttons keep their natural width
             }
-            box->addWidget(w, stretch ? 1 : 0, align);
+            box->addWidget(w, factor, align);
         }
     }
 }

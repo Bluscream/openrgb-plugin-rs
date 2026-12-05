@@ -11,8 +11,8 @@ mod window;
 
 pub use update::{Event, Update};
 pub use widgets::{
-    Canvas, ColorList, ColorPick, Combo, Float, Highlight, ListRow, ListView, Menu, MenuEntry,
-    Page, Panel, Range, Scroll, Slider, Tabs, TextArea, Toggle, Tool,
+    Canvas, ColorList, ColorPick, Combo, Float, FontFile, Highlight, ListRow, ListView, Menu,
+    MenuEntry, Page, Panel, Range, Scroll, Slider, Tabs, TextArea, Toggle, Tool,
 };
 pub use window::{FileDialog, Image, TrayMenu, Window};
 
@@ -167,8 +167,10 @@ pub enum Item {
     Toggle(Toggle),
     /// Compact tool button (icon-like text) with a tooltip; clicking reports `"clicked"`.
     Tool(Tool),
-    /// Two-handle range (shown as two linked sliders).
+    /// Range between two handles on one slider.
     Range(Range),
+    /// Registers an application font (see [`FontFile`]); takes no space.
+    Font(FontFile),
 }
 
 /// A table row.
@@ -235,6 +237,61 @@ mod tests {
         assert_eq!(json["max"], 20);
         assert_eq!(json["step"], 1);
         assert_eq!(json["vertical"], false);
+    }
+
+    #[test]
+    fn fonts_travel_as_base64() {
+        let json = serde_json::to_value(Item::Font(FontFile {
+            name: "icons".into(),
+            size: 13,
+            data: b"Many hands make light work.".to_vec(),
+        }))
+        .unwrap();
+        assert_eq!(
+            json,
+            serde_json::json!({"kind": "font", "name": "icons", "size": 13,
+                               "data": "TWFueSBoYW5kcyBtYWtlIGxpZ2h0IHdvcmsu"})
+        );
+        for (raw, b64) in [("", ""), ("f", "Zg=="), ("fo", "Zm8="), ("foo", "Zm9v")] {
+            let json = serde_json::to_value(FontFile {
+                data: raw.as_bytes().to_vec(),
+                ..FontFile::default()
+            })
+            .unwrap();
+            assert_eq!(json["data"], b64);
+        }
+    }
+
+    #[test]
+    fn layout_flags_serialize() {
+        let json = serde_json::to_value(Item::Panel(Panel {
+            frame: true,
+            fill_fields: true,
+            ..Panel::default()
+        }))
+        .unwrap();
+        assert_eq!(
+            (json["frame"].clone(), json["fill_fields"].clone()),
+            (true.into(), true.into())
+        );
+        let json = serde_json::to_value(Item::Tool(Tool {
+            font: "icons".into(),
+            ..Tool::default()
+        }))
+        .unwrap();
+        assert_eq!(json["font"], "icons");
+        let json = serde_json::to_value(Item::Canvas(Canvas {
+            fill: true,
+            ..Canvas::default()
+        }))
+        .unwrap();
+        assert_eq!(json["fill"], true);
+        let json = serde_json::to_value(Item::Tabs(Tabs {
+            header_width: 220,
+            ..Tabs::default()
+        }))
+        .unwrap();
+        assert_eq!(json["header_width"], 220);
     }
 
     #[test]

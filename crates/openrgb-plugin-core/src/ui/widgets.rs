@@ -25,6 +25,11 @@ pub struct Panel {
     pub label: String,
     /// Children
     pub items: Vec<Item>,
+    /// Draw a plain frame around the children (no title; `title` gives a titled box instead)
+    pub frame: bool,
+    /// Grid-like rows, as in Qt Designer grid layouts: inputs, buttons and menus fill the
+    /// width they get, and in a form layout items without a row label span both columns
+    pub fill_fields: bool,
 }
 
 /// Scrollable vertical container whose children can be replaced with
@@ -220,6 +225,9 @@ pub struct Tabs {
     pub stretch: bool,
     /// Where the tabs sit: `"north"` (default, empty), `"south"`, `"west"` or `"east"`
     pub position: String,
+    /// Minimum width of the page headers in pixels (0: their natural width). With `"west"`
+    /// tabs and empty titles the headers read as a list of equally wide rows.
+    pub header_width: u32,
 }
 
 /// A menu entry; entries with children are submenus, entries with an empty label separators.
@@ -247,11 +255,15 @@ pub struct Menu {
     pub searchable: bool,
     /// Tooltip
     pub tooltip: String,
+    /// Take the spare width of a row
+    pub stretch: bool,
 }
 
 /// Image area. With `interactive`, mouse input reports `event == "mouse"`, `key` `"press"`,
 /// `"move"` or `"release"` and `value` `{"x": .., "y": ..}` in image pixels.
 #[derive(Debug, Clone, Default, Serialize)]
+// Independent switches of a serialized description, not a state machine.
+#[allow(clippy::struct_excessive_bools)]
 pub struct Canvas {
     /// Id
     pub id: String,
@@ -267,6 +279,9 @@ pub struct Canvas {
     pub interactive: bool,
     /// Tooltip
     pub tooltip: String,
+    /// With `scale`: stretch the image over the whole area, ignoring its aspect ratio (like a
+    /// `QLabel` with scaled contents)
+    pub fill: bool,
 }
 
 /// A row of a [`ListView`].
@@ -302,6 +317,10 @@ pub struct Toggle {
     pub value: bool,
     /// Tooltip
     pub tooltip: String,
+    /// Name of a [`FontFile`] to draw the text with (icon fonts); empty for the default font
+    pub font: String,
+    /// Take the spare width of a row
+    pub stretch: bool,
 }
 
 /// Compact tool button; clicking reports `event == "clicked"`.
@@ -313,6 +332,54 @@ pub struct Tool {
     pub label: String,
     /// Tooltip
     pub tooltip: String,
+    /// Name of a [`FontFile`] to draw the text with (icon fonts); empty for the default font
+    pub font: String,
+}
+
+/// An application font (e.g. an icon font) for items that name it in their `font` field.
+/// Registered once per process when the first form or window holding it is built; later
+/// forms may name it without carrying the data again. Renders nothing.
+#[derive(Debug, Clone, Default)]
+pub struct FontFile {
+    /// Name items refer to
+    pub name: String,
+    /// Point size items drawn with this font use (0: the default size)
+    pub size: u32,
+    /// The TrueType / OpenType file
+    pub data: Vec<u8>,
+}
+
+impl Serialize for FontFile {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        use serde::ser::SerializeStruct;
+        let mut s = serializer.serialize_struct("FontFile", 3)?;
+        s.serialize_field("name", &self.name)?;
+        s.serialize_field("size", &self.size)?;
+        s.serialize_field("data", &base64(&self.data))?;
+        s.end()
+    }
+}
+
+/// Standard base64 with padding (the shim decodes it with `QByteArray::fromBase64`).
+fn base64(data: &[u8]) -> String {
+    const ALPHABET: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let mut out = String::with_capacity(data.len().div_ceil(3) * 4);
+    for chunk in data.chunks(3) {
+        let b = [
+            chunk[0],
+            chunk.get(1).copied().unwrap_or(0),
+            chunk.get(2).copied().unwrap_or(0),
+        ];
+        let n = (u32::from(b[0]) << 16) | (u32::from(b[1]) << 8) | u32::from(b[2]);
+        for i in 0..4 {
+            if i <= chunk.len() {
+                out.push(char::from(ALPHABET[((n >> (18 - 6 * i)) & 63) as usize]));
+            } else {
+                out.push('=');
+            }
+        }
+    }
+    out
 }
 
 /// Range between `min` and `max`; the value is `[low, high]`.

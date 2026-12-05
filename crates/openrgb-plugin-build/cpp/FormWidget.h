@@ -21,6 +21,9 @@ class QLayout;
 class QTableWidget;
 class QTabWidget;
 
+// Layout property marking a grid-like (fill_fields) panel.
+inline constexpr const char* FILL_FIELDS = "orgb_fill_fields";
+
 class FormWidget : public QWidget
 {
 public:

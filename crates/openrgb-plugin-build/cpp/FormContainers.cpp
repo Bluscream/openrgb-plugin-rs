@@ -5,6 +5,7 @@
 
 #include <QBoxLayout>
 #include <QFormLayout>
+#include <QFrame>
 #include <QGroupBox>
 #include <QLineEdit>
 #include <QMenu>
@@ -25,7 +26,8 @@ QString qs(const nlohmann::json& j, const char* key)
     return QString::fromStdString(j.value(key, std::string()));
 }
 
-const char* PAGE_KEY = "orgb_page_key";
+const char* PAGE_KEY     = "orgb_page_key";
+const char* HEADER_WIDTH = "orgb_header_width";
 
 bool anyStretches(const nlohmann::json& items)
 {
@@ -58,8 +60,24 @@ std::string pageKey(QWidget* page)
 QWidget* FormWidget::buildPanel(const nlohmann::json& item, QWidget* parent)
 {
     const QString title  = qs(item, "title");
-    QWidget*      panel  = title.isEmpty() ? new QWidget(parent) : new QGroupBox(title, parent);
-    QLayout*      layout = nullptr;
+    const bool    framed = item.value("frame", false);
+    QWidget*      panel  = nullptr;
+    if(!title.isEmpty())
+    {
+        panel = new QGroupBox(title, parent);
+    }
+    else if(framed)
+    {
+        auto* frame = new QFrame(parent);
+        frame->setFrameShape(QFrame::StyledPanel);
+        frame->setFrameShadow(QFrame::Raised);
+        panel = frame;
+    }
+    else
+    {
+        panel = new QWidget(parent);
+    }
+    QLayout* layout = nullptr;
     if(item.value("horizontal", false))
     {
         layout = new QHBoxLayout(panel);
@@ -72,9 +90,17 @@ QWidget* FormWidget::buildPanel(const nlohmann::json& item, QWidget* parent)
     {
         layout = new QVBoxLayout(panel);
     }
-    if(title.isEmpty())
+    if(title.isEmpty() && !framed)
     {
         layout->setContentsMargins(0, 0, 0, 0);
+    }
+    if(item.value("fill_fields", false))
+    {
+        layout->setProperty(FILL_FIELDS, true);
+        if(auto* form = qobject_cast<QFormLayout*>(layout))
+        {
+            form->setFieldGrowthPolicy(QFormLayout::AllNonFixedFieldsGrow);
+        }
     }
     replaceItems(panel, item.value("items", nlohmann::json::array()));
     return panel;
@@ -106,7 +132,8 @@ void FormWidget::replaceItems(QWidget* container, const nlohmann::json& items)
     clearLayout(layout);
     build(items, layout, container);
     // Keep children packed at the start unless one of them takes the spare room.
-    if(auto* box = qobject_cast<QBoxLayout*>(layout); box != nullptr && !anyStretches(items))
+    if(auto* box = qobject_cast<QBoxLayout*>(layout);
+       box != nullptr && !anyStretches(items) && !layout->property(FILL_FIELDS).toBool())
     {
         box->addStretch(1);
     }
@@ -158,6 +185,7 @@ QWidget* FormWidget::buildTabs(const nlohmann::json& item, QWidget* parent)
     {
         tabs->setTabPosition(QTabWidget::South);
     }
+    tabs->setProperty(HEADER_WIDTH, item.value("header_width", 0));
     updatePages(tabs, item.value("pages", nlohmann::json::array()));
     setCurrentPage(tabs, item.value("current", std::string()));
     connect(tabs, &QTabWidget::currentChanged, this, [this, tabs, id](int index) {
@@ -200,6 +228,7 @@ void FormWidget::updatePages(QTabWidget* tabs, const nlohmann::json& pages)
         tabs->setTabEnabled(index, !page.value("disabled", false));
         if(QWidget* header = buildHeader(page, tabs->tabBar()))
         {
+            header->setMinimumWidth(tabs->property(HEADER_WIDTH).toInt());
             tabs->tabBar()->setTabButton(index, QTabBar::RightSide, header);
         }
     }
