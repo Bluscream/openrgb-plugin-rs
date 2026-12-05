@@ -104,6 +104,12 @@ QWidget* FormWidget::buildPanel(const nlohmann::json& item, QWidget* parent)
         }
     }
     panel->setProperty(ELIDE, item.value("elide", false));
+    if(item.value("clickable", false))
+    {
+        const std::string id = item.value("id", std::string());
+        new orgb_form::ClickFilter(panel, [this, id] { emitEvent(id, "clicked"); });
+        orgb_form::setSelected(panel, item.value("selected", false));
+    }
     if(const int width = item.value("width", 0); width > 0)
     {
         panel->setFixedWidth(width);
@@ -255,6 +261,10 @@ QWidget* FormWidget::buildTabs(const nlohmann::json& item, QWidget* parent)
         tabs->setTabPosition(QTabWidget::South);
     }
     tabs->setProperty(HEADER_WIDTH, item.value("header_width", 0));
+    if(item.value("hide_bar", false))
+    {
+        tabs->tabBar()->hide();
+    }
     updatePages(tabs, item.value("pages", nlohmann::json::array()));
     setCurrentPage(tabs, item.value("current", std::string()));
     connect(tabs, &QTabWidget::currentChanged, this, [this, tabs, id](int index) {

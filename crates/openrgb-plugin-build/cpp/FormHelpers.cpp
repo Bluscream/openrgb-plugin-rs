@@ -371,6 +371,36 @@ QFont namedFont(const std::string& name, const QFont& fallback)
     return it == fonts().end() ? fallback : it->second;
 }
 
+ClickFilter::ClickFilter(QWidget* watched, std::function<void()> onClick)
+    : QObject(watched)
+    , onClick_(std::move(onClick))
+{
+    watched->installEventFilter(this);
+    watched->setCursor(Qt::PointingHandCursor);
+}
+
+bool ClickFilter::eventFilter(QObject* object, QEvent* event)
+{
+    if(event->type() == QEvent::MouseButtonRelease)
+    {
+        auto* mouse = static_cast<QMouseEvent*>(event);
+        auto* w     = qobject_cast<QWidget*>(object);
+        if(mouse->button() == Qt::LeftButton && w != nullptr && w->rect().contains(mouse->position().toPoint()) && onClick_)
+        {
+            onClick_();
+            return true;
+        }
+    }
+    return QObject::eventFilter(object, event);
+}
+
+void setSelected(QWidget* panel, bool selected)
+{
+    panel->setAutoFillBackground(selected);
+    panel->setBackgroundRole(selected ? QPalette::Midlight : QPalette::Window);
+    panel->update();
+}
+
 ElideLabel::ElideLabel(const QString& text, QWidget* parent)
     : QLabel(text, parent)
 {

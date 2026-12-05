@@ -139,6 +139,22 @@ protected:
     void paintEvent(QPaintEvent* event) override;
 };
 
+// Reports left clicks released inside the watched widget (clickable panels).
+class ClickFilter : public QObject
+{
+public:
+    ClickFilter(QWidget* watched, std::function<void()> onClick);
+
+protected:
+    bool eventFilter(QObject* object, QEvent* event) override;
+
+private:
+    std::function<void()> onClick_;
+};
+
+// Marks a clickable panel selected (a raised background, like a current tab) or not.
+void setSelected(QWidget* panel, bool selected);
+
 // Application fonts registered by "font" items: name -> font (process-wide).
 void  registerFont(const std::string& name, const QByteArray& data, int point_size);
 QFont namedFont(const std::string& name, const QFont& fallback);

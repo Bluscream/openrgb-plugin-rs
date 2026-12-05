@@ -38,6 +38,11 @@ pub struct Panel {
     /// Labels directly inside stay on one line and are cut with "…" to the width they get
     /// (plain text; put the full text in `tooltip`)
     pub elide: bool,
+    /// Clicking the panel (outside its buttons and inputs) reports `event == "clicked"`; an
+    /// [`super::Update::value`] of `true` / `false` marks it selected (list rows)
+    pub clickable: bool,
+    /// Initially selected (with `clickable`)
+    pub selected: bool,
 }
 
 /// Children side by side with draggable handles between them (`QSplitter`). Dragging
@@ -256,6 +261,9 @@ pub struct Tabs {
     /// Minimum width of the page headers in pixels (0: their natural width). With `"west"`
     /// tabs and empty titles the headers read as a list of equally wide rows.
     pub header_width: u32,
+    /// Hide the tab bar: pages are switched only through [`super::Update`] `current` (e.g.
+    /// from a separate list in another column)
+    pub hide_bar: bool,
 }
 
 /// A menu entry; entries with children are submenus, entries with an empty label separators.

@@ -289,6 +289,22 @@ mod tests {
         }))
         .unwrap();
         assert_eq!(p["elide"], true);
+        let row = serde_json::to_value(Item::Panel(Panel {
+            clickable: true,
+            selected: true,
+            ..Panel::default()
+        }))
+        .unwrap();
+        assert_eq!(
+            (row["clickable"].clone(), row["selected"].clone()),
+            (true.into(), true.into())
+        );
+        let tabs = serde_json::to_value(Item::Tabs(Tabs {
+            hide_bar: true,
+            ..Tabs::default()
+        }))
+        .unwrap();
+        assert_eq!(tabs["hide_bar"], true);
     }
 
     #[test]

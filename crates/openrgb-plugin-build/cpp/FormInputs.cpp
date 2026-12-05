@@ -337,6 +337,11 @@ void FormWidget::fillTable(QTableWidget* table, const nlohmann::json& rows)
 void FormWidget::applyValue(const Entry& entry, const nlohmann::json& value)
 {
     QWidget* w = entry.widget;
+    if(entry.kind == "panel" && value.is_boolean())
+    {
+        setSelected(w, value.get<bool>());   // clickable list rows
+        return;
+    }
     const QSignalBlocker block(w);   // programmatic changes are not user input
     if(auto* e = qobject_cast<QLineEdit*>(w); e && value.is_string())
     {
