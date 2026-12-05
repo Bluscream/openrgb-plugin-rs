@@ -25,6 +25,20 @@ Plugins built with it: [openrgb-hass-plugin-rs](https://github.com/Bluscream/ope
 You write no C++, no `unsafe` and no Qt code. The settings tab is described in Rust
 (`ui::Form`) and drawn with Qt widgets by the shim.
 
+What a plugin can do (C ABI 3):
+
+- **Devices**: add virtual devices; list every OpenRGB controller with its zones, segments,
+  matrix maps, modes and LED names; write single LEDs, update, switch modes, read colours back;
+  get told when controllers are added, removed, hidden or changed.
+- **UI**: a settings tab built from labels, buttons, inputs, checkboxes, sliders, float spin
+  boxes, combos, colour buttons and colour lists, text areas with syntax highlighting, tab
+  widgets (any side, widgets in tab headers), searchable menus, image canvases with mouse input,
+  lists, toggles, tool buttons and range sliders; live "changed" events and updates by item id;
+  extra windows; file dialogs, clipboard, URLs; item ids double as UI Automation ids.
+- **OpenRGB integration**: plugin data in profiles (save / about-to-load / load hooks), SDK
+  network commands, tray menu entries, settings keys and the config folder, settings-changed
+  notifications.
+
 ## Example
 
 ```rust
