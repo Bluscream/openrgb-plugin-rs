@@ -32,6 +32,9 @@ pub struct Panel {
     pub fill_fields: bool,
     /// Tooltip over the whole panel (e.g. the full text of an elided label inside it)
     pub tooltip: String,
+    /// Fixed width in pixels (0: sized by its contents and the layout), e.g. a side column
+    /// that must not shrink when the window does
+    pub width: u32,
 }
 
 /// Scrollable vertical container whose children can be replaced with

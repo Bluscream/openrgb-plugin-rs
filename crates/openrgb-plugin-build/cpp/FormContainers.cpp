@@ -102,6 +102,10 @@ QWidget* FormWidget::buildPanel(const nlohmann::json& item, QWidget* parent)
             form->setFieldGrowthPolicy(QFormLayout::AllNonFixedFieldsGrow);
         }
     }
+    if(const int width = item.value("width", 0); width > 0)
+    {
+        panel->setFixedWidth(width);
+    }
     replaceItems(panel, item.value("items", nlohmann::json::array()));
     return panel;
 }
