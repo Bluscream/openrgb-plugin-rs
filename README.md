@@ -13,7 +13,8 @@ bindings for it. This workspace solves it once:
 Plugins built with it: [openrgb-hass-plugin-rs](https://github.com/Bluscream/openrgb-hass-plugin-rs)
 (Home Assistant lights), [openrgb-esphome-plugin-rs](https://github.com/Bluscream/openrgb-esphome-plugin-rs)
 (ESPHome RGB lights over the native API), [openrgb-mass-plugin-rs](https://github.com/Bluscream/openrgb-mass-plugin-rs)
-(Music Assistant album-art colours), [openrgb-kitchen-sink-plugin-rs](https://github.com/Bluscream/openrgb-kitchen-sink-plugin-rs)
+(Music Assistant album-art colours), [openrgb-effects-plugin-rs](https://github.com/Bluscream/openrgb-effects-plugin-rs)
+(the OpenRGB Effects plugin rebuilt in Rust), [openrgb-kitchen-sink-plugin-rs](https://github.com/Bluscream/openrgb-kitchen-sink-plugin-rs)
 (every SDK feature); start your own from [openrgb-plugin-template-rs](https://github.com/Bluscream/openrgb-plugin-template-rs).
 - **`openrgb-plugin-build`**: called from your `build.rs`. Generates the plugin metadata, runs
   Qt's `moc` and compiles a small, fixed C++ shim into your plugin. The shim implements OpenRGB's
