@@ -1,0 +1,25 @@
+[package]
+name = "hello-plugin"
+description = "Example OpenRGB plugin written with openrgb-plugin"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish = false
+
+[lib]
+name = "openrgb_hello_rust"
+crate-type = ["cdylib"]
+# A plugin only runs inside OpenRGB; a test binary would need the Qt DLLs and has nothing to test.
+test = false
+doctest = false
+
+[dependencies]
+openrgb-plugin.workspace = true
+serde.workspace = true
+
+[build-dependencies]
+openrgb-plugin-build.workspace = true
+
+[lints]
+workspace = true

@@ -1,0 +1,18 @@
+[package]
+name = "openrgb-plugin-build"
+description = "build.rs helper for openrgb-plugin: compiles the C++ Qt plugin shim"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+include = ["src/**", "cpp/**", "vendor/**", "Cargo.toml"]
+
+[dependencies]
+cc.workspace = true
+qt-build-utils.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+
+[lints]
+workspace = true
