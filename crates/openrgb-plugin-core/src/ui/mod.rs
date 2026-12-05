@@ -1,8 +1,22 @@
 //! Declarative settings tab. The plugin describes a [`Form`]; the C++ shim renders it with
 //! Qt widgets and reports user input as [`Event`]s. Change it later with [`Update`]s.
+//!
+//! The first item kinds (`Group` .. `Table`) are struct variants; the later ones wrap a struct
+//! with `Default`, so `Item::Slider(Slider { id: "x".into(), max: 10, ..Slider::default() })`
+//! only names what differs.
 
-use serde::{Deserialize, Serialize};
-use serde_json::{Map, Value};
+mod update;
+mod widgets;
+mod window;
+
+pub use update::{Event, Update};
+pub use widgets::{
+    Canvas, ColorList, ColorPick, Combo, Float, Highlight, ListRow, ListView, Menu, MenuEntry,
+    Page, Panel, Range, Scroll, Slider, Tabs, TextArea, Toggle,
+};
+pub use window::{FileDialog, Image, TrayMenu, Window};
+
+use serde::Serialize;
 
 /// The whole tab: items stacked vertically.
 #[derive(Debug, Clone, Default, Serialize)]
@@ -125,6 +139,34 @@ pub enum Item {
         /// Grow vertically
         stretch: bool,
     },
+    /// Container whose children can be replaced with [`Update::items`].
+    Panel(Panel),
+    /// Scrollable container whose children can be replaced with [`Update::items`].
+    Scroll(Scroll),
+    /// Integer slider with a value tooltip.
+    Slider(Slider),
+    /// Floating-point spin box.
+    Float(Float),
+    /// Drop-down list; the value is the selected index.
+    Combo(Combo),
+    /// Colour button opening a colour chooser; the value is `"#rrggbb"`.
+    Color(ColorPick),
+    /// A row of colour buttons with an editable count; the value is a list of `"#rrggbb"`.
+    Colors(ColorList),
+    /// Multi-line text, optionally monospaced with regex highlighting (code editors).
+    TextArea(TextArea),
+    /// Tab widget; pages can carry header widgets drawn in their tab.
+    Tabs(Tabs),
+    /// Button with a drop-down menu (optionally searchable).
+    Menu(Menu),
+    /// Image area filled with [`crate::Host::show_image`]; optionally reports mouse input.
+    Canvas(Canvas),
+    /// Single-selection list.
+    List(ListView),
+    /// Checkable tool button.
+    Toggle(Toggle),
+    /// Two-handle range (shown as two linked sliders).
+    Range(Range),
 }
 
 /// A table row.
@@ -140,89 +182,6 @@ pub struct Row {
     /// Tooltip of the checkbox.
     #[serde(skip_serializing_if = "String::is_empty")]
     pub tooltip: String,
-}
-
-/// Change to one item, addressed by id.
-#[derive(Debug, Clone, Serialize)]
-pub struct Update {
-    /// Item id
-    pub id: String,
-    /// New label text
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub text: Option<String>,
-    /// New input value (string, integer or bool, matching the item)
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub value: Option<Value>,
-    /// New table rows
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub rows: Option<Vec<Row>>,
-    /// Enable or disable the item
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub enabled: Option<bool>,
-}
-
-impl Update {
-    /// Sets a label's text.
-    #[must_use]
-    pub fn text(id: impl Into<String>, text: impl Into<String>) -> Self {
-        Self {
-            id: id.into(),
-            text: Some(text.into()),
-            value: None,
-            rows: None,
-            enabled: None,
-        }
-    }
-
-    /// Replaces a table's rows.
-    #[must_use]
-    pub fn rows(id: impl Into<String>, rows: Vec<Row>) -> Self {
-        Self {
-            id: id.into(),
-            text: None,
-            value: None,
-            rows: Some(rows),
-            enabled: None,
-        }
-    }
-}
-
-/// User input from the tab.
-#[derive(Debug, Clone, Deserialize, PartialEq)]
-pub struct Event {
-    /// Id of the item the user used.
-    pub id: String,
-    /// "clicked" or "toggled".
-    pub event: String,
-    /// Row key for "toggled".
-    #[serde(default)]
-    pub key: Option<String>,
-    /// New checkbox state for "toggled".
-    #[serde(default)]
-    pub checked: Option<bool>,
-    /// Current value of every input, by id.
-    #[serde(default)]
-    pub values: Map<String, Value>,
-}
-
-impl Event {
-    /// A text/password input's current value.
-    #[must_use]
-    pub fn text(&self, id: &str) -> Option<&str> {
-        self.values.get(id).and_then(Value::as_str)
-    }
-
-    /// An int input's current value.
-    #[must_use]
-    pub fn int(&self, id: &str) -> Option<i64> {
-        self.values.get(id).and_then(Value::as_i64)
-    }
-
-    /// A checkbox's current value.
-    #[must_use]
-    pub fn check(&self, id: &str) -> Option<bool> {
-        self.values.get(id).and_then(Value::as_bool)
-    }
 }
 
 #[cfg(test)]
@@ -260,6 +219,23 @@ mod tests {
     }
 
     #[test]
+    fn struct_variants_flatten_into_the_tag() {
+        let json = serde_json::to_value(Item::Slider(Slider {
+            id: "speed".into(),
+            min: 1,
+            max: 20,
+            value: 5,
+            ..Slider::default()
+        }))
+        .unwrap();
+        assert_eq!(json["kind"], "slider");
+        assert_eq!(json["id"], "speed");
+        assert_eq!(json["max"], 20);
+        assert_eq!(json["step"], 1);
+        assert_eq!(json["vertical"], false);
+    }
+
+    #[test]
     fn rows_omit_missing_checkbox() {
         let row = Row {
             key: "k".into(),
@@ -271,20 +247,5 @@ mod tests {
             serde_json::to_value(row).unwrap(),
             serde_json::json!({"key": "k", "cells": ["a"]})
         );
-    }
-
-    #[test]
-    fn events_parse_values() {
-        let e: Event = serde_json::from_str(
-            r#"{"id":"lights","event":"toggled","key":"light.a","checked":false,
-                "values":{"url":"http://x","interval":500,"sync":true}}"#,
-        )
-        .unwrap();
-        assert_eq!(e.key.as_deref(), Some("light.a"));
-        assert_eq!(e.checked, Some(false));
-        assert_eq!(e.text("url"), Some("http://x"));
-        assert_eq!(e.int("interval"), Some(500));
-        assert_eq!(e.check("sync"), Some(true));
-        assert_eq!(e.text("missing"), None);
     }
 }

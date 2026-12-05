@@ -1,18 +1,28 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include "FormWidget.h"
 
+#include "FormHelpers.h"
+
+#include <QBoxLayout>
 #include <QCheckBox>
+#include <QComboBox>
+#include <QDoubleSpinBox>
 #include <QFormLayout>
 #include <QGroupBox>
-#include <QHeaderView>
 #include <QLabel>
 #include <QLineEdit>
+#include <QListWidget>
+#include <QPlainTextEdit>
 #include <QPushButton>
 #include <QSpinBox>
+#include <QTabWidget>
 #include <QTableWidget>
+#include <QToolButton>
 #include <QVBoxLayout>
 
 #include <algorithm>
+
+using namespace orgb_form;
 
 namespace
 {
@@ -20,9 +30,6 @@ QString qs(const nlohmann::json& j, const char* key)
 {
     return QString::fromStdString(j.value(key, std::string()));
 }
-
-// Text inputs get a usable width even in a compact column (URLs, tokens).
-constexpr int MIN_TEXT_WIDTH = 260;
 
 bool stretches(const nlohmann::json& item)
 {
@@ -33,11 +40,26 @@ bool anyStretches(const nlohmann::json& items)
 {
     return std::any_of(items.begin(), items.end(), stretches);
 }
+
+// Kinds that get a row label in form layouts.
+bool labelled(const std::string& kind)
+{
+    static const char* kinds[] = {"text", "password", "int", "slider", "float", "combo",
+                                  "color", "colors", "text_area", "range"};
+    return std::any_of(std::begin(kinds), std::end(kinds), [&](const char* k) { return kind == k; });
 }
 
-FormWidget::FormWidget(const nlohmann::json& form, EventSink sink, QWidget* parent)
+// Kinds that keep their natural width in vertical stacks.
+bool compact(const std::string& kind)
+{
+    return kind == "button" || kind == "menu" || kind == "toggle" || kind == "color";
+}
+}
+
+FormWidget::FormWidget(const nlohmann::json& form, EventSink sink, bool live_events, QWidget* parent)
     : QWidget(parent)
     , sink_(std::move(sink))
+    , live_(live_events)
 {
     auto* layout = new QVBoxLayout(this);
     const auto items = form.value("items", nlohmann::json::array());
@@ -64,22 +86,21 @@ void FormWidget::build(const nlohmann::json& items, QLayout* layout, QWidget* pa
         }
         const std::string kind  = item.value("kind", std::string());
         const QString     label = qs(item, "label");
-        const bool        labelled = kind == "text" || kind == "password" || kind == "int";
 
         if(form != nullptr)
         {
-            labelled ? form->addRow(label, w) : form->addRow(QString(), w);
+            labelled(kind) ? form->addRow(label, w) : form->addRow(QString(), w);
         }
         else if(box != nullptr)
         {
-            const bool       stretch    = stretches(item);
-            const bool       horizontal = box->direction() == QBoxLayout::LeftToRight;
-            Qt::Alignment    align;
+            const bool    stretch    = stretches(item);
+            const bool    horizontal = box->direction() == QBoxLayout::LeftToRight;
+            Qt::Alignment align;
             if(horizontal && !stretch)
             {
                 align = Qt::AlignTop;   // compact column next to a taller one
             }
-            else if(!horizontal && kind == "button")
+            else if(!horizontal && compact(kind))
             {
                 align = Qt::AlignLeft;  // buttons keep their natural width
             }
@@ -110,9 +131,9 @@ QWidget* FormWidget::buildItem(const nlohmann::json& item, QWidget* parent)
 
     if(kind == "group")
     {
-        auto* group = new QGroupBox(qs(item, "title"), parent);
+        auto*      group  = new QGroupBox(qs(item, "title"), parent);
         const bool asForm = item.value("form", false);
-        QLayout* inner = asForm ? static_cast<QLayout*>(new QFormLayout(group)) : new QVBoxLayout(group);
+        QLayout*   inner  = asForm ? static_cast<QLayout*>(new QFormLayout(group)) : new QVBoxLayout(group);
         build(item.value("items", nlohmann::json::array()), inner, group);
         w = group;
     }
@@ -124,168 +145,157 @@ QWidget* FormWidget::buildItem(const nlohmann::json& item, QWidget* parent)
     {
         auto* l = new QLabel(qs(item, "text"), parent);
         l->setWordWrap(true);
+        l->setOpenExternalLinks(true);
         w = l;
     }
-    else if(kind == "text" || kind == "password")
+    else if(kind == "panel")
     {
-        auto* e = new QLineEdit(qs(item, "value"), parent);
-        e->setPlaceholderText(qs(item, "placeholder"));
-        if(kind == "password")
-        {
-            e->setEchoMode(QLineEdit::Password);
-        }
-        e->setMinimumWidth(MIN_TEXT_WIDTH);
-        w = e;
+        w = buildPanel(item, parent);
     }
-    else if(kind == "int")
+    else if(kind == "scroll")
     {
-        auto* s = new QSpinBox(parent);
-        s->setRange(item.value("min", 0), item.value("max", 100));
-        s->setSingleStep(item.value("step", 1));
-        s->setSuffix(qs(item, "suffix"));
-        s->setValue(item.value("value", 0));
-        // A number needs no full row; Fixed also keeps QFormLayout from growing it.
-        s->setSizePolicy(QSizePolicy::Fixed, QSizePolicy::Fixed);
-        s->setMinimumWidth(s->sizeHint().width() + 24);
-        w = s;
+        w = buildScroll(item, parent);
     }
-    else if(kind == "check")
+    else if(kind == "tabs")
     {
-        auto* c = new QCheckBox(qs(item, "label"), parent);
-        c->setChecked(item.value("value", false));
-        w = c;
+        w = buildTabs(item, parent);
     }
-    else if(kind == "button")
+    else if(kind == "menu")
     {
-        auto* b = new QPushButton(qs(item, "label"), parent);
-        connect(b, &QPushButton::clicked, this, [this, id] { emitEvent(id, "clicked"); });
-        b->setSizePolicy(QSizePolicy::Fixed, QSizePolicy::Fixed);
-        b->setMinimumWidth(b->sizeHint().width() + 24);
-        w = b;
+        w = buildMenu(item, parent);
     }
     else if(kind == "table")
     {
-        auto* t = new QTableWidget(parent);
-        QStringList headers;
-        for(const auto& c : item.value("columns", nlohmann::json::array()))
-        {
-            headers << QString::fromStdString(c.get<std::string>());
-        }
-        t->setColumnCount(static_cast<int>(headers.size()));
-        t->setHorizontalHeaderLabels(headers);
-        t->horizontalHeader()->setSectionResizeMode(QHeaderView::ResizeToContents);
-        if(headers.size() > 1)
-        {
-            t->horizontalHeader()->setSectionResizeMode(1, QHeaderView::Stretch);
-        }
-        t->verticalHeader()->hide();
-        t->setSelectionMode(QAbstractItemView::NoSelection);
-        t->setEditTriggers(QAbstractItemView::NoEditTriggers);
-        fillTable(t, item.value("rows", nlohmann::json::array()));
-        connect(t, &QTableWidget::cellChanged, this, [this, t, id](int row, int column) {
-            const QTableWidgetItem* cell = t->item(row, column);
-            if(filling_ || column != 0 || cell == nullptr)
-            {
-                return;
-            }
-            emitEvent(id, "toggled", {{"key", cell->data(Qt::UserRole).toString().toStdString()},
-                                      {"checked", cell->checkState() == Qt::Checked}});
-        });
-        w = t;
+        w = buildTable(item, parent);
+    }
+    else if(kind == "text" || kind == "password" || kind == "int" || kind == "check" || kind == "button")
+    {
+        w = buildLegacyInput(item, kind, parent);
+    }
+    else
+    {
+        w = buildInput(item, kind, parent);
     }
 
     if(w != nullptr)
     {
-        w->setToolTip(qs(item, "tooltip"));
+        if(item.contains("tooltip"))
+        {
+            w->setToolTip(qs(item, "tooltip"));
+        }
         if(!id.empty())
         {
-            widgets_[id] = w;
+            widgets_[id] = Entry{w, kind};
         }
     }
     return w;
 }
 
-// Row: {"key": "...", "checked": bool (optional), "cells": ["...", ...], "tooltip": "..."}.
-// A row with "checked" gets a checkbox in the first column.
-void FormWidget::fillTable(QTableWidget* table, const nlohmann::json& rows)
+void FormWidget::purge()
 {
-    filling_ = true;
-    table->setRowCount(static_cast<int>(rows.size()));
-    int r = 0;
-    for(const auto& row : rows)
+    for(auto it = widgets_.begin(); it != widgets_.end();)
     {
-        const auto cells   = row.value("cells", std::vector<std::string>());
-        const bool hasCheck = row.contains("checked");
-        int        col     = 0;
-        if(hasCheck)
-        {
-            auto* check = new QTableWidgetItem;
-            check->setFlags(Qt::ItemIsUserCheckable | Qt::ItemIsEnabled);
-            check->setCheckState(row.value("checked", false) ? Qt::Checked : Qt::Unchecked);
-            check->setData(Qt::UserRole, qs(row, "key"));
-            check->setToolTip(qs(row, "tooltip"));
-            table->setItem(r, col++, check);
-        }
-        for(const auto& cell : cells)
-        {
-            table->setItem(r, col++, new QTableWidgetItem(QString::fromStdString(cell)));
-        }
-        r++;
+        it = it->second.widget.isNull() ? widgets_.erase(it) : std::next(it);
     }
-    filling_ = false;
 }
 
-void FormWidget::apply(const nlohmann::json& update)
+bool FormWidget::apply(const nlohmann::json& update)
 {
     const auto it = widgets_.find(update.value("id", std::string()));
-    if(it == widgets_.end())
+    if(it == widgets_.end() || it->second.widget.isNull())
     {
-        return;
+        return false;
     }
-    QWidget* w = it->second;
+    const Entry entry = it->second;
+    QWidget*    w     = entry.widget;
+    applying_++;
 
     if(update.contains("enabled"))
     {
         w->setEnabled(update.value("enabled", true));
     }
-    if(auto* l = qobject_cast<QLabel*>(w); l != nullptr && update.contains("text"))
+    if(update.contains("visible"))
     {
-        l->setText(qs(update, "text"));
+        w->setVisible(update.value("visible", true));
     }
-    else if(auto* e = qobject_cast<QLineEdit*>(w); e != nullptr && update.contains("value"))
+    if(update.contains("tooltip"))
     {
-        e->setText(qs(update, "value"));
+        w->setToolTip(qs(update, "tooltip"));
     }
-    else if(auto* s = qobject_cast<QSpinBox*>(w); s != nullptr && update.contains("value"))
+    if(update.contains("label"))
     {
-        s->setValue(update.value("value", 0));
+        applyLabel(entry, update.value("label", std::string()));
     }
-    else if(auto* c = qobject_cast<QCheckBox*>(w); c != nullptr && update.contains("value"))
+    if(update.contains("text"))
     {
-        c->setChecked(update.value("value", false));
+        if(auto* l = qobject_cast<QLabel*>(w))
+        {
+            l->setText(qs(update, "text"));
+        }
     }
-    else if(auto* t = qobject_cast<QTableWidget*>(w); t != nullptr && update.contains("rows"))
+    if(update.contains("options"))
     {
-        fillTable(t, update["rows"]);
+        applyOptions(entry, update["options"]);
     }
+    if(update.contains("value"))
+    {
+        applyValue(entry, update["value"]);
+    }
+    if(update.contains("rows"))
+    {
+        if(auto* t = qobject_cast<QTableWidget*>(w))
+        {
+            fillTable(t, update["rows"]);
+        }
+    }
+    if(update.contains("items"))
+    {
+        replaceItems(w, update["items"]);
+    }
+    if(auto* tabs = qobject_cast<QTabWidget*>(w))
+    {
+        if(update.contains("pages"))
+        {
+            updatePages(tabs, update["pages"]);
+        }
+        if(update.contains("current"))
+        {
+            setCurrentPage(tabs, update.value("current", std::string()));
+        }
+    }
+
+    applying_--;
+    purge();
+    return true;
+}
+
+bool FormWidget::setImage(const std::string& id, const QImage& image)
+{
+    const auto it = widgets_.find(id);
+    if(it == widgets_.end() || it->second.widget.isNull())
+    {
+        return false;
+    }
+    if(auto* canvas = dynamic_cast<CanvasWidget*>(it->second.widget.data()))
+    {
+        canvas->setImage(image);
+    }
+    return true;
 }
 
 nlohmann::json FormWidget::values() const
 {
     nlohmann::json v = nlohmann::json::object();
-    for(const auto& [id, w] : widgets_)
+    for(const auto& [id, entry] : widgets_)
     {
-        if(auto* e = qobject_cast<QLineEdit*>(w))
+        if(entry.widget.isNull())
         {
-            v[id] = e->text().toStdString();
+            continue;
         }
-        else if(auto* s = qobject_cast<QSpinBox*>(w))
+        nlohmann::json value = valueOf(entry);
+        if(!value.is_null())
         {
-            v[id] = s->value();
-        }
-        else if(auto* c = qobject_cast<QCheckBox*>(w))
-        {
-            v[id] = c->isChecked();
+            v[id] = std::move(value);
         }
     }
     return v;
@@ -298,4 +308,12 @@ void FormWidget::emitEvent(const std::string& id, const std::string& event, nloh
     e["event"]       = event;
     e["values"]      = values();
     sink_(e.dump());
+}
+
+void FormWidget::emitChanged(const std::string& id, nlohmann::json value)
+{
+    if(applying_ == 0)
+    {
+        emitEvent(id, "changed", {{"value", std::move(value)}});
+    }
 }

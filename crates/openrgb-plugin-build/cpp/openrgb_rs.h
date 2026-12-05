@@ -13,7 +13,7 @@
 extern "C" {
 #endif
 
-#define ORGB_RS_ABI_VERSION 2
+#define ORGB_RS_ABI_VERSION 3
 
 typedef struct OrgbHost
 {
@@ -38,11 +38,37 @@ typedef struct OrgbHost
     void     (*ui_update)(void* ctx, const char* json);
 
     // --- ABI 2: every device in OpenRGB (hardware and plugin devices) ---
-    // JSON array of {"id", "name", "vendor", "location", "serial", "type", "leds", "own"}.
-    // ids are only valid until the device list changes; stale ids are ignored.
+    // JSON array, see openrgb_plugin::Controller (ABI 3 adds zones, segments, matrix maps,
+    // modes and LED names). ids are only valid until the device list changes; stale ids are
+    // ignored by every controller_* function.
     char*    (*controllers)(void* ctx);
     // Switches the device to its direct/custom mode and shows `colors` (one per LED).
     void     (*controller_set_colors)(void* ctx, uint64_t id, const uint32_t* colors, uint32_t count);
+
+    // --- ABI 3 ---
+    // Sets LEDs start..start+count (device-wide LED indices) without touching the mode or the
+    // hardware; controller_update sends the colours to the device.
+    void     (*controller_set_leds)(void* ctx, uint64_t id, uint32_t start, const uint32_t* colors, uint32_t count);
+    void     (*controller_update)(void* ctx, uint64_t id);
+    // Activates the first mode with this name; returns 1 when found.
+    int32_t  (*controller_set_mode)(void* ctx, uint64_t id, const char* mode_name);
+    uint32_t (*controller_get_colors)(void* ctx, uint64_t id, uint32_t* out, uint32_t capacity);
+
+    char*    (*config_dir)(void* ctx);                       // OpenRGB's configuration directory
+    char*    (*get_settings_key)(void* ctx, const char* key);   // any settings key, "{}" if unset
+    char*    (*profile_list)(void* ctx);                     // JSON array of profile names
+    int32_t  (*save_profile)(void* ctx, const char* name, const char* plugin_json);
+
+    // Shows an RGBA8 image (width*height*4 bytes) in a canvas item. Copied; any thread.
+    void     (*ui_image)(void* ctx, const char* id, uint32_t width, uint32_t height, const uint8_t* rgba);
+    // Non-blocking top-level window with a form, see openrgb_plugin::ui::Window. Its inputs
+    // report events like the tab's; closing it reports {"id": window id, "event": "closed"}.
+    void     (*window_open)(void* ctx, const char* json);
+    void     (*window_close)(void* ctx, const char* id);
+    void     (*open_url)(void* ctx, const char* url);
+    void     (*clipboard_set)(void* ctx, const char* text);
+    // Modal file chooser, see openrgb_plugin::ui::FileDialog; NULL when cancelled.
+    char*    (*file_dialog)(void* ctx, const char* json);
 } OrgbHost;
 
 // Implemented by the Rust plugin.
@@ -55,6 +81,17 @@ void     orgb_rs_unload(void* plugin);
 char*    orgb_rs_ui(void* plugin);                            // ui::Form JSON, or NULL for no tab
 void     orgb_rs_ui_event(void* plugin, const char* event_json);
 void     orgb_rs_device_changed(void* plugin, uint64_t rust_id);   // colours/mode changed, any thread
+
+// --- ABI 3 ---
+void     orgb_rs_controllers_changed(void* plugin);           // device list or a device changed
+void     orgb_rs_profile_about_to_load(void* plugin);
+void     orgb_rs_profile_load(void* plugin, const char* json);
+char*    orgb_rs_profile_save(void* plugin);                  // JSON ("null" for nothing)
+// SDK network command; returns NULL for no reply, else a buffer freed with orgb_rs_free_bytes.
+uint8_t* orgb_rs_sdk_command(void* plugin, uint32_t pkt_id, const uint8_t* data, uint32_t size, uint32_t* out_size);
+void     orgb_rs_free_bytes(uint8_t* data, uint32_t size);
+char*    orgb_rs_tray_menu(void* plugin);                     // ui::TrayMenu JSON, or NULL
+void     orgb_rs_settings_changed(void* plugin);              // OpenRGB's settings were saved
 
 #ifdef __cplusplus
 }

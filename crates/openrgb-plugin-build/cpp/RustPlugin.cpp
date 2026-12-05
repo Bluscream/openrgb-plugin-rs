@@ -3,7 +3,9 @@
 
 #include "FormWidget.h"
 
+#include <QMenu>
 #include <QMetaObject>
+#include <QThread>
 
 #include <algorithm>
 #include <thread>
@@ -11,15 +13,6 @@
 
 namespace orgb_rs
 {
-
-// One virtual device. object_ptr of its RGBController_Setup, so OpenRGB's callbacks find
-// their way back to the plugin and the Rust-side id.
-struct HostDevice
-{
-    RustPlugin*             owner      = nullptr;
-    uint64_t                rust_id    = 0;
-    RGBControllerInterface* controller = nullptr;
-};
 
 namespace
 {
@@ -31,6 +24,16 @@ void onDeviceChanged(void* self)
 }
 void onZoneChanged(void* self, int) { onDeviceChanged(self); }
 
+zone_type zoneType(const std::string& name)
+{
+    if(name == "linear") return ZONE_TYPE_LINEAR;
+    if(name == "matrix") return ZONE_TYPE_MATRIX;
+    return ZONE_TYPE_SINGLE;
+}
+
+}
+
+// Device type names shared with RustHost.cpp's controller list.
 const std::unordered_map<std::string, device_type>& deviceTypes()
 {
     static const std::unordered_map<std::string, device_type> types = {
@@ -49,12 +52,8 @@ const std::unordered_map<std::string, device_type>& deviceTypes()
     return types;
 }
 
-zone_type zoneType(const std::string& name)
+namespace
 {
-    if(name == "linear") return ZONE_TYPE_LINEAR;
-    if(name == "matrix") return ZONE_TYPE_MATRIX;
-    return ZONE_TYPE_SINGLE;
-}
 
 // DeviceSpec JSON (see openrgb_plugin::DeviceSpec) -> RGBController_Setup.
 void fillSetup(RGBController_Setup& setup, const nlohmann::json& spec, HostDevice* dev)
@@ -109,6 +108,13 @@ void fillSetup(RGBController_Setup& setup, const nlohmann::json& spec, HostDevic
     setup.DeviceUpdateMode      = &onDeviceChanged;
 }
 
+}
+}
+
+using namespace orgb_rs;
+
+namespace
+{
 // OrgbHost trampolines: ctx is the RustPlugin.
 RustPlugin* self(void* ctx) { return static_cast<RustPlugin*>(ctx); }
 
@@ -119,11 +125,7 @@ char* copyString(const std::string& s)
     out[s.size()] = '\0';
     return out;
 }
-
 }
-}
-
-using namespace orgb_rs;
 
 RustPlugin::RustPlugin()
 {
@@ -145,6 +147,22 @@ RustPlugin::RustPlugin()
     host_.controller_set_colors = [](void* c, uint64_t id, const uint32_t* col, uint32_t n) {
         self(c)->controllerSetColors(id, col, n);
     };
+    host_.controller_set_leds = [](void* c, uint64_t id, uint32_t start, const uint32_t* col, uint32_t n) {
+        self(c)->controllerSetLeds(id, start, col, n);
+    };
+    host_.controller_update     = [](void* c, uint64_t id) { self(c)->controllerUpdate(id); };
+    host_.controller_set_mode   = [](void* c, uint64_t id, const char* m) { return self(c)->controllerSetMode(id, m) ? 1 : 0; };
+    host_.controller_get_colors = [](void* c, uint64_t id, uint32_t* o, uint32_t n) { return self(c)->controllerGetColors(id, o, n); };
+    host_.config_dir            = [](void* c) { return copyString(self(c)->configDir()); };
+    host_.get_settings_key      = [](void* c, const char* k) { return copyString(self(c)->settingsKey(k)); };
+    host_.profile_list          = [](void* c) { return copyString(self(c)->profileList()); };
+    host_.save_profile          = [](void* c, const char* n, const char* j) { return self(c)->saveProfile(n, j) ? 1 : 0; };
+    host_.ui_image              = [](void* c, const char* id, uint32_t w, uint32_t h, const uint8_t* px) { self(c)->uiImage(id, w, h, px); };
+    host_.window_open           = [](void* c, const char* j) { self(c)->windowOpen(j); };
+    host_.window_close          = [](void* c, const char* id) { self(c)->windowClose(id); };
+    host_.open_url              = [](void* c, const char* u) { self(c)->openUrl(u); };
+    host_.clipboard_set         = [](void* c, const char* t) { self(c)->clipboardSet(t); };
+    host_.file_dialog           = [](void* c, const char* j) { return self(c)->fileDialog(j); };
 }
 
 RustPlugin::~RustPlugin()
@@ -171,7 +189,12 @@ OpenRGBPluginInfo RustPlugin::GetPluginInfo()
     info.URL             = j.value("url", std::string());
     info.Location        = OPENRGB_PLUGIN_LOCATION_TOP;
     info.Label           = j.value("tab_label", info.Name);
-    info.ProtocolVersion = 0;
+    info.ProtocolVersion = j.value("protocol_version", 0U);
+    const auto png       = j.value("icon_png", std::vector<unsigned char>());
+    if(!png.empty())
+    {
+        info.Icon.loadFromData(png.data(), static_cast<int>(png.size()), "PNG");
+    }
     return info;
 }
 
@@ -182,9 +205,17 @@ unsigned int RustPlugin::GetPluginAPIVersion()
 
 void RustPlugin::Load(OpenRGBPluginAPIInterface* plugin_api_ptr)
 {
-    api_         = plugin_api_ptr;
-    settingsKey_ = infoJson().value("settings_key", std::string("RustPlugin"));
+    api_                    = plugin_api_ptr;
+    const nlohmann::json j  = infoJson();
+    settingsKey_            = j.value("settings_key", std::string("RustPlugin"));
+    liveEvents_             = j.value("live_events", false);
     orgb_rs_load(rust_, &host_);
+    watchControllers();
+}
+
+void RustPlugin::sendEvent(const std::string& json)
+{
+    orgb_rs_ui_event(rust_, json.c_str());
 }
 
 QWidget* RustPlugin::GetWidget()
@@ -196,18 +227,56 @@ QWidget* RustPlugin::GetWidget()
         {
             return nullptr;
         }
-        widget_ = new FormWidget(nlohmann::json::parse(form, nullptr, false), [this](const std::string& event) {
-            orgb_rs_ui_event(rust_, event.c_str());
-        });
+        widget_ = new FormWidget(nlohmann::json::parse(form, nullptr, false),
+                                 [this](const std::string& event) { sendEvent(event); }, liveEvents_);
         orgb_rs_free_string(form);
     }
     return widget_;
 }
 
-QMenu* RustPlugin::GetTrayMenu() { return nullptr; }
+QMenu* RustPlugin::GetTrayMenu()
+{
+    char* raw = orgb_rs_tray_menu(rust_);
+    if(raw == nullptr)
+    {
+        return nullptr;
+    }
+    const nlohmann::json j = nlohmann::json::parse(raw, nullptr, false);
+    orgb_rs_free_string(raw);
+    if(!j.is_object())
+    {
+        return nullptr;
+    }
+    auto* menu = new QMenu(QString::fromStdString(j.value("title", std::string())), widget_);
+    for(const auto& e : j.value("entries", nlohmann::json::array()))
+    {
+        const std::string id    = e.value("id", std::string());
+        const QString     label = QString::fromStdString(e.value("label", std::string()));
+        if(label.isEmpty())
+        {
+            menu->addSeparator();
+            continue;
+        }
+        QAction* action = menu->addAction(label);
+        connect(action, &QAction::triggered, this, [this, id] {
+            sendEvent(nlohmann::json{{"id", id}, {"event", "clicked"}}.dump());
+        });
+    }
+    return menu;
+}
 
 void RustPlugin::Unload()
 {
+    forgetControllers();
+    for(auto& [id, window] : windows_)
+    {
+        if(window.dialog)
+        {
+            window.dialog->disconnect(this);
+            window.dialog->deleteLater();
+        }
+    }
+    windows_.clear();
     orgb_rs_unload(rust_);
     std::vector<uint64_t> ids;
     {
@@ -223,13 +292,60 @@ void RustPlugin::Unload()
     }
 }
 
-void RustPlugin::OnProfileAboutToLoad() {}
-void RustPlugin::OnProfileLoad(nlohmann::json) {}
-nlohmann::json RustPlugin::OnProfileSave() { return {}; }
-unsigned char* RustPlugin::OnSDKCommand(unsigned int, unsigned char*, unsigned int*) { return nullptr; }
+void RustPlugin::OnProfileAboutToLoad()
+{
+    orgb_rs_profile_about_to_load(rust_);
+}
+
+void RustPlugin::OnProfileLoad(nlohmann::json profile_data)
+{
+    orgb_rs_profile_load(rust_, profile_data.dump().c_str());
+}
+
+nlohmann::json RustPlugin::OnProfileSave()
+{
+    char*                raw  = orgb_rs_profile_save(rust_);
+    const nlohmann::json json = nlohmann::json::parse(raw ? raw : "null", nullptr, false);
+    orgb_rs_free_string(raw);
+    return json.is_discarded() ? nlohmann::json() : json;
+}
+
+unsigned char* RustPlugin::OnSDKCommand(unsigned int pkt_id, unsigned char* pkt_data, unsigned int* pkt_size)
+{
+    uint32_t out_size = 0;
+    uint8_t* reply    = orgb_rs_sdk_command(rust_, pkt_id, pkt_data, pkt_size ? *pkt_size : 0, &out_size);
+    if(reply == nullptr)
+    {
+        return nullptr;
+    }
+    // OpenRGB owns the reply, as with C++ plugins that allocate it with new[].
+    auto* out = new unsigned char[out_size];
+    std::copy(reply, reply + out_size, out);
+    orgb_rs_free_bytes(reply, out_size);
+    if(pkt_size != nullptr)
+    {
+        *pkt_size = out_size;
+    }
+    return out;
+}
+
 void RustPlugin::ProfileManagerUpdated(unsigned int) {}
-void RustPlugin::ResourceManagerUpdated(unsigned int) {}
-void RustPlugin::SettingsManagerUpdated(unsigned int) {}
+
+void RustPlugin::ResourceManagerUpdated(unsigned int update_reason)
+{
+    // RESOURCEMANAGER_UPDATE_REASON_DEVICE_LIST_UPDATED (ResourceManagerCallback.h, not vendored)
+    constexpr unsigned int DEVICE_LIST_UPDATED = 5;
+    if(update_reason == DEVICE_LIST_UPDATED)
+    {
+        watchControllers();
+        controllersChanged();
+    }
+}
+
+void RustPlugin::SettingsManagerUpdated(unsigned int)
+{
+    orgb_rs_settings_changed(rust_);
+}
 
 void RustPlugin::log(uint32_t level, const char* message)
 {
@@ -353,94 +469,6 @@ void RustPlugin::deviceSetColors(uint64_t device, const uint32_t* colors, uint32
     {
         c->SetColor(i, colors[i]);   // display only: does not call back into the plugin
     }
-}
-
-void RustPlugin::uiUpdate(const char* json)
-{
-    const nlohmann::json update = nlohmann::json::parse(json, nullptr, false);
-    if(!widget_ || !update.is_object())
-    {
-        return;
-    }
-    QMetaObject::invokeMethod(widget_, [w = widget_, update] {
-        if(w)
-        {
-            w->apply(update);
-        }
-    }, Qt::QueuedConnection);
-}
-
-// ids are the controller pointers; only accepted while the controller is still in OpenRGB's list.
-RGBControllerInterface* RustPlugin::liveController(uint64_t id)
-{
-    if(api_ == nullptr)
-    {
-        return nullptr;
-    }
-    for(RGBControllerInterface* c : api_->GetRGBControllers())
-    {
-        if(reinterpret_cast<uint64_t>(c) == id)
-        {
-            return c;
-        }
-    }
-    return nullptr;
-}
-
-std::string RustPlugin::controllersJson()
-{
-    nlohmann::json list = nlohmann::json::array();
-    if(api_ == nullptr)
-    {
-        return list.dump();
-    }
-
-    std::vector<RGBControllerInterface*> own;
-    {
-        const std::lock_guard lock(devicesMutex_);
-        for(const auto& entry : devices_)
-        {
-            own.push_back(entry.second->controller);
-        }
-    }
-    for(RGBControllerInterface* c : api_->GetRGBControllers())
-    {
-        std::string type = "unknown";
-        for(const auto& [name, value] : deviceTypes())
-        {
-            if(value == c->GetDeviceType())
-            {
-                type = name;
-            }
-        }
-        list.push_back({
-            {"id", reinterpret_cast<uint64_t>(c)},
-            {"name", c->GetName()},
-            {"vendor", c->GetVendor()},
-            {"location", c->GetLocation()},
-            {"serial", c->GetSerial()},
-            {"type", type},
-            {"leds", c->GetLEDCount()},
-            {"own", std::find(own.begin(), own.end(), c) != own.end()},
-        });
-    }
-    return list.dump();
-}
-
-void RustPlugin::controllerSetColors(uint64_t id, const uint32_t* colors, uint32_t count)
-{
-    RGBControllerInterface* c = liveController(id);
-    if(c == nullptr || count == 0)
-    {
-        return;
-    }
-    c->SetCustomMode();
-    const unsigned int leds = c->GetLEDCount();
-    for(unsigned int i = 0; i < leds; i++)
-    {
-        c->SetColor(i, colors[i < count ? i : count - 1]);   // fewer colours: repeat the last one
-    }
-    c->UpdateLEDs();
 }
 
 void RustPlugin::deviceChanged(uint64_t rust_id)

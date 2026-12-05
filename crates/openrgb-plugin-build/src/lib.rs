@@ -20,13 +20,27 @@ use std::process::Command;
 /// The OpenRGB plugin API version the vendored headers implement (OpenRGB 1.1).
 pub const OPENRGB_PLUGIN_API_VERSION: u32 = 5;
 
-const SHIM_FILES: [&str; 5] = [
+const SHIM_FILES: [&str; 10] = [
     "openrgb_rs.h",
     "RustPlugin.h",
     "RustPlugin.cpp",
+    "RustHost.cpp",
     "FormWidget.h",
     "FormWidget.cpp",
+    "FormInputs.cpp",
+    "FormContainers.cpp",
+    "FormHelpers.h",
+    "FormHelpers.cpp",
 ];
+
+/// The shim's translation units (the rest of `SHIM_FILES` are headers).
+fn shim_sources() -> impl Iterator<Item = &'static str> {
+    SHIM_FILES.into_iter().filter(|f| {
+        Path::new(f)
+            .extension()
+            .is_some_and(|ext| ext.eq_ignore_ascii_case("cpp"))
+    })
+}
 
 /// Errors while building the shim.
 #[derive(Debug, thiserror::Error)]
@@ -129,8 +143,7 @@ impl PluginBuild {
             .include(&vendor)
             .include(vendor.join("RGBController"))
             .includes(qt.include_paths())
-            .file(shim_dir.join("RustPlugin.cpp"))
-            .file(shim_dir.join("FormWidget.cpp"))
+            .files(shim_sources().map(|f| shim_dir.join(f)))
             .file(moc.cpp)
             // Exported under the real names by openrgb_plugin::ffi (see there for why).
             .define("qt_plugin_instance", "orgb_qt_plugin_instance")

@@ -3,25 +3,41 @@
 // The OpenRGB-facing half of a Rust plugin: implements OpenRGBPluginInterface and forwards
 // everything to the Rust side through openrgb_rs.h. Identical for every Rust plugin; the
 // per-plugin metadata comes from the plugin.json that openrgb-plugin-build generates.
+//
+// RustPlugin.cpp: plugin interface, settings, virtual devices; RustHost.cpp: OpenRGB's devices,
+// windows, dialogs and the other ABI 3 host functions.
 #pragma once
 
 #include "OpenRGBPluginInterface.h"
 #include "openrgb_rs.h"
 
+#include <QDialog>
+#include <QImage>
 #include <QObject>
 #include <QPointer>
 
 #include <cstdint>
+#include <functional>
+#include <map>
 #include <memory>
 #include <mutex>
+#include <set>
 #include <string>
 #include <unordered_map>
 
 class FormWidget;
+class RustPlugin;
 
 namespace orgb_rs
 {
-struct HostDevice;
+// One virtual device. object_ptr of its RGBController_Setup, so OpenRGB's callbacks find
+// their way back to the plugin and the Rust-side id.
+struct HostDevice
+{
+    RustPlugin*             owner      = nullptr;
+    uint64_t                rust_id    = 0;
+    RGBControllerInterface* controller = nullptr;
+};
 }
 
 class RustPlugin : public QObject, public OpenRGBPluginInterface
@@ -63,20 +79,51 @@ public:
     void        uiUpdate(const char* json);
     std::string controllersJson();
     void        controllerSetColors(uint64_t id, const uint32_t* colors, uint32_t count);
+    void        controllerSetLeds(uint64_t id, uint32_t start, const uint32_t* colors, uint32_t count);
+    void        controllerUpdate(uint64_t id);
+    bool        controllerSetMode(uint64_t id, const char* name);
+    uint32_t    controllerGetColors(uint64_t id, uint32_t* out, uint32_t capacity);
+    std::string configDir();
+    std::string settingsKey(const char* key);
+    std::string profileList();
+    bool        saveProfile(const char* name, const char* json);
+    void        uiImage(const char* id, uint32_t width, uint32_t height, const uint8_t* rgba);
+    void        windowOpen(const char* json);
+    void        windowClose(const char* id);
+    void        openUrl(const char* url);
+    void        clipboardSet(const char* text);
+    char*       fileDialog(const char* json);
 
     void        deviceChanged(uint64_t rust_id);   // from OpenRGB's device callbacks
+    void        controllersChanged();               // queued to the GUI thread
 
 private:
     RGBControllerInterface* controllerFor(uint64_t device);
     RGBControllerInterface* liveController(uint64_t id);
     nlohmann::json          infoJson();
+    void                    sendEvent(const std::string& json);
+    void                    watchControllers();
+    void                    forgetControllers();
+    void                    runOnGui(std::function<void()> fn, bool wait);
 
-    void*                                                           rust_ = nullptr;
-    OrgbHost                                                        host_{};
-    OpenRGBPluginAPIInterface*                                      api_  = nullptr;
-    std::string                                                     settingsKey_;
-    std::mutex                                                      devicesMutex_;
+    static void             controllerCallback(void* self, unsigned int reason, void* controller);
+
+    void*                                                              rust_ = nullptr;
+    OrgbHost                                                           host_{};
+    OpenRGBPluginAPIInterface*                                         api_  = nullptr;
+    std::string                                                        settingsKey_;
+    bool                                                               liveEvents_ = false;
+    std::mutex                                                         devicesMutex_;
     std::unordered_map<uint64_t, std::unique_ptr<orgb_rs::HostDevice>> devices_;
-    uint64_t                                                        nextDevice_ = 1;
-    QPointer<FormWidget>                                            widget_;
+    uint64_t                                                           nextDevice_ = 1;
+    struct Window
+    {
+        QPointer<QDialog>    dialog;
+        QPointer<FormWidget> form;
+    };
+
+    QPointer<FormWidget>                                               widget_;
+    std::map<std::string, Window>                                      windows_;   // GUI thread only
+    std::mutex                                                         watchedMutex_;
+    std::set<RGBControllerInterface*>                                  watched_;
 };

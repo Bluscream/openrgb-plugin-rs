@@ -5,13 +5,15 @@
 //! glue; this crate exists so the API can be built and tested without that glue.
 
 mod color;
+mod controller;
 mod device;
 mod host;
 pub mod ui;
 
 pub use color::Color;
+pub use controller::{Controller, ControllerZone, MatrixMap, ZoneSegment, ZoneType};
 pub use device::{Device, DeviceHandler, DeviceSpec, DeviceType, Matrix, ZoneKind, ZoneSpec};
-pub use host::{Backend, Controller, Error, Host, LogLevel};
+pub use host::{Backend, Error, Host, LogLevel};
 
 use serde::Serialize;
 
@@ -32,6 +34,14 @@ pub struct PluginInfo {
     pub tab_label: String,
     /// Key under which settings are stored in `OpenRGB.json`
     pub settings_key: String,
+    /// Icon shown in OpenRGB's plugin list (PNG bytes, e.g. `include_bytes!`), optional
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub icon_png: Vec<u8>,
+    /// Plugin SDK protocol version reported to OpenRGB's network clients
+    pub protocol_version: u32,
+    /// Also report `event == "changed"` for the original input kinds (text, password, int,
+    /// check) whenever they change; the newer kinds always do
+    pub live_events: bool,
 }
 
 impl PluginInfo {
@@ -46,11 +56,17 @@ impl PluginInfo {
             url: String::new(),
             tab_label: name.to_owned(),
             settings_key: settings_key.to_owned(),
+            icon_png: Vec::new(),
+            protocol_version: 0,
+            live_events: false,
         }
     }
 }
 
 /// An OpenRGB plugin. One instance lives for the whole OpenRGB session.
+///
+/// OpenRGB calls `load`, `ui`, `on_ui_event` and the profile hooks on its GUI thread; the other
+/// hooks may come from any thread.
 pub trait Plugin: Send + Sync + 'static {
     /// Metadata; called before [`Plugin::load`].
     fn info(&self) -> PluginInfo;
@@ -66,6 +82,36 @@ pub trait Plugin: Send + Sync + 'static {
         None
     }
 
-    /// The user interacted with the settings tab. Called on the GUI thread.
+    /// The user interacted with the settings tab, a window or the tray menu. Called on the GUI
+    /// thread.
     fn on_ui_event(&self, _event: ui::Event) {}
+
+    /// OpenRGB's device list changed, or a device was hidden, shown or redescribed. Controller
+    /// ids from before may be stale; read [`Host::controllers`] again.
+    fn on_controllers_changed(&self) {}
+
+    /// A profile is about to be loaded.
+    fn on_profile_about_to_load(&self) {}
+
+    /// A profile was loaded; `data` is what [`Plugin::on_profile_save`] stored in it
+    /// (`Value::Null` if nothing).
+    fn on_profile_load(&self, _data: serde_json::Value) {}
+
+    /// A profile is being saved; the returned value is stored in it for this plugin.
+    fn on_profile_save(&self) -> serde_json::Value {
+        serde_json::Value::Null
+    }
+
+    /// An OpenRGB SDK client sent this plugin a packet; the reply bytes, if any, go back to it.
+    fn on_sdk_command(&self, _packet_id: u32, _data: &[u8]) -> Option<Vec<u8>> {
+        None
+    }
+
+    /// The plugin's submenu in OpenRGB's tray menu, or `None`. Called once, after `load`.
+    fn tray_menu(&self) -> Option<ui::TrayMenu> {
+        None
+    }
+
+    /// OpenRGB saved its settings (e.g. the language changed).
+    fn on_settings_changed(&self) {}
 }

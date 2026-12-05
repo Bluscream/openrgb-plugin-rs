@@ -47,9 +47,23 @@ pub struct OrgbHost {
     ui_update: extern "C" fn(*mut c_void, *const c_char),
     controllers: extern "C" fn(*mut c_void) -> *mut c_char,
     controller_set_colors: extern "C" fn(*mut c_void, u64, *const u32, u32),
+    controller_set_leds: extern "C" fn(*mut c_void, u64, u32, *const u32, u32),
+    controller_update: extern "C" fn(*mut c_void, u64),
+    controller_set_mode: extern "C" fn(*mut c_void, u64, *const c_char) -> i32,
+    controller_get_colors: extern "C" fn(*mut c_void, u64, *mut u32, u32) -> u32,
+    config_dir: extern "C" fn(*mut c_void) -> *mut c_char,
+    get_settings_key: extern "C" fn(*mut c_void, *const c_char) -> *mut c_char,
+    profile_list: extern "C" fn(*mut c_void) -> *mut c_char,
+    save_profile: extern "C" fn(*mut c_void, *const c_char, *const c_char) -> i32,
+    ui_image: extern "C" fn(*mut c_void, *const c_char, u32, u32, *const u8),
+    window_open: extern "C" fn(*mut c_void, *const c_char),
+    window_close: extern "C" fn(*mut c_void, *const c_char),
+    open_url: extern "C" fn(*mut c_void, *const c_char),
+    clipboard_set: extern "C" fn(*mut c_void, *const c_char),
+    file_dialog: extern "C" fn(*mut c_void, *const c_char) -> *mut c_char,
 }
 
-const ABI_VERSION: u32 = 2;
+const ABI_VERSION: u32 = 3;
 const MAX_LEDS: usize = 4096;
 
 // SAFETY: the shim documents every host function as callable from any thread, and `ctx`
@@ -114,6 +128,81 @@ impl Backend for OrgbHost {
     fn controller_set_colors(&self, id: u64, colors: &[u32]) {
         let count = u32::try_from(colors.len()).unwrap_or(u32::MAX);
         (self.controller_set_colors)(self.ctx, id, colors.as_ptr(), count);
+    }
+
+    fn controller_set_leds(&self, id: u64, start: u32, colors: &[u32]) {
+        let count = u32::try_from(colors.len()).unwrap_or(u32::MAX);
+        (self.controller_set_leds)(self.ctx, id, start, colors.as_ptr(), count);
+    }
+
+    fn controller_update(&self, id: u64) {
+        (self.controller_update)(self.ctx, id);
+    }
+
+    fn controller_set_mode(&self, id: u64, name: &str) -> bool {
+        (self.controller_set_mode)(self.ctx, id, c_string(name).as_ptr()) != 0
+    }
+
+    fn controller_colors(&self, id: u64) -> Vec<u32> {
+        let mut buf = vec![0u32; MAX_LEDS];
+        let capacity = u32::try_from(buf.len()).unwrap_or(u32::MAX);
+        let count = (self.controller_get_colors)(self.ctx, id, buf.as_mut_ptr(), capacity);
+        buf.truncate((count as usize).min(MAX_LEDS));
+        buf
+    }
+
+    fn config_dir(&self) -> String {
+        self.take_string((self.config_dir)(self.ctx), "")
+    }
+
+    fn settings_key(&self, key: &str) -> String {
+        self.take_string(
+            (self.get_settings_key)(self.ctx, c_string(key).as_ptr()),
+            "{}",
+        )
+    }
+
+    fn profile_list(&self) -> String {
+        self.take_string((self.profile_list)(self.ctx), "[]")
+    }
+
+    fn save_profile(&self, name: &str, plugin_json: &str) -> bool {
+        let (name, json) = (c_string(name), c_string(plugin_json));
+        (self.save_profile)(self.ctx, name.as_ptr(), json.as_ptr()) != 0
+    }
+
+    fn ui_image(&self, id: &str, width: u32, height: u32, rgba: &[u8]) {
+        // The shim reads exactly width * height * 4 bytes; Host::show_image checks the size.
+        if rgba.len() == width as usize * height as usize * 4 {
+            (self.ui_image)(
+                self.ctx,
+                c_string(id).as_ptr(),
+                width,
+                height,
+                rgba.as_ptr(),
+            );
+        }
+    }
+
+    fn window_open(&self, json: &str) {
+        (self.window_open)(self.ctx, c_string(json).as_ptr());
+    }
+
+    fn window_close(&self, id: &str) {
+        (self.window_close)(self.ctx, c_string(id).as_ptr());
+    }
+
+    fn open_url(&self, url: &str) {
+        (self.open_url)(self.ctx, c_string(url).as_ptr());
+    }
+
+    fn clipboard_set(&self, text: &str) {
+        (self.clipboard_set)(self.ctx, c_string(text).as_ptr());
+    }
+
+    fn file_dialog(&self, json: &str) -> Option<String> {
+        let raw = (self.file_dialog)(self.ctx, c_string(json).as_ptr());
+        (!raw.is_null()).then(|| self.take_string(raw, ""))
     }
 }
 
@@ -271,6 +360,114 @@ pub extern "C" fn orgb_rs_device_changed(plugin: *mut c_void, rust_id: u64) {
             host.device_changed(rust_id);
         });
     }
+}
+
+/// Runs `f` with the plugin instance unless the pointer is null.
+fn with_instance<T>(plugin: *mut c_void, fallback: T, f: impl FnOnce(&Instance) -> T) -> T {
+    if plugin.is_null() {
+        return fallback;
+    }
+    // SAFETY: see module docs.
+    f(unsafe { instance(plugin) })
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn orgb_rs_controllers_changed(plugin: *mut c_void) {
+    with_instance(plugin, (), |inst| {
+        guarded(Some(inst), "on_controllers_changed", (), || {
+            inst.plugin.on_controllers_changed();
+        });
+    });
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn orgb_rs_profile_about_to_load(plugin: *mut c_void) {
+    with_instance(plugin, (), |inst| {
+        guarded(Some(inst), "on_profile_about_to_load", (), || {
+            inst.plugin.on_profile_about_to_load();
+        });
+    });
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn orgb_rs_profile_load(plugin: *mut c_void, json: *const c_char) {
+    // SAFETY: the shim passes a valid string or null (module docs).
+    let json = unsafe { str_arg(json) };
+    let data = serde_json::from_str(&json).unwrap_or_default();
+    with_instance(plugin, (), |inst| {
+        guarded(Some(inst), "on_profile_load", (), || {
+            inst.plugin.on_profile_load(data);
+        });
+    });
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn orgb_rs_profile_save(plugin: *mut c_void) -> *mut c_char {
+    let json = with_instance(plugin, "null".to_owned(), |inst| {
+        guarded(Some(inst), "on_profile_save", "null".to_owned(), || {
+            inst.plugin.on_profile_save().to_string()
+        })
+    });
+    into_c(&json)
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn orgb_rs_sdk_command(
+    plugin: *mut c_void,
+    packet_id: u32,
+    data: *const u8,
+    size: u32,
+    out_size: *mut u32,
+) -> *mut u8 {
+    let input: &[u8] = if data.is_null() || size == 0 {
+        &[]
+    } else {
+        // SAFETY: the shim passes OpenRGB's packet buffer of `size` bytes, valid for the call.
+        unsafe { std::slice::from_raw_parts(data, size as usize) }
+    };
+    let reply = with_instance(plugin, None, |inst| {
+        guarded(Some(inst), "on_sdk_command", None, || {
+            inst.plugin.on_sdk_command(packet_id, input)
+        })
+    });
+    let Some(reply) = reply.filter(|r| u32::try_from(r.len()).is_ok()) else {
+        return std::ptr::null_mut();
+    };
+    if !out_size.is_null() {
+        // SAFETY: out_size points to the shim's u32; the length fits (filtered above).
+        unsafe { *out_size = u32::try_from(reply.len()).unwrap_or(0) };
+    }
+    Box::into_raw(reply.into_boxed_slice()).cast::<u8>()
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn orgb_rs_free_bytes(data: *mut u8, size: u32) {
+    if !data.is_null() {
+        let slice = std::ptr::slice_from_raw_parts_mut(data, size as usize);
+        // SAFETY: created by Box::into_raw of a boxed slice of `size` bytes in
+        // orgb_rs_sdk_command and freed exactly once by the shim.
+        drop(unsafe { Box::from_raw(slice) });
+    }
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn orgb_rs_tray_menu(plugin: *mut c_void) -> *mut c_char {
+    let menu = with_instance(plugin, None, |inst| {
+        guarded(Some(inst), "tray_menu", None, || inst.plugin.tray_menu())
+    });
+    match menu.and_then(|m| serde_json::to_string(&m).ok()) {
+        Some(json) => into_c(&json),
+        None => std::ptr::null_mut(),
+    }
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn orgb_rs_settings_changed(plugin: *mut c_void) {
+    with_instance(plugin, (), |inst| {
+        guarded(Some(inst), "on_settings_changed", (), || {
+            inst.plugin.on_settings_changed();
+        });
+    });
 }
 
 // Qt plugin entry points. The shim's moc output defines them under orgb_ names (renamed by

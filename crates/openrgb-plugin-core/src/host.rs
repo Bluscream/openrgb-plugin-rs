@@ -1,11 +1,13 @@
 //! The plugin's handle to OpenRGB: logging, settings, devices and the settings tab.
 
 use crate::color::Color;
+use crate::controller::Controller;
 use crate::device::{Device, DeviceHandler, DeviceSpec};
-use crate::ui::Update;
+use crate::ui::{FileDialog, Image, Update, Window};
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 use std::collections::HashMap;
+use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, PoisonError, Weak};
 
@@ -61,39 +63,47 @@ pub trait Backend: Send + Sync {
     }
     /// Puts a device in its direct mode and shows `colors` (one per LED).
     fn controller_set_colors(&self, _id: u64, _colors: &[u32]) {}
-}
-
-/// A device known to OpenRGB (hardware, other plugins' or this plugin's own).
-#[derive(Debug, Clone, PartialEq, Eq, serde::Deserialize)]
-pub struct Controller {
-    /// Handle for [`Host::paint_controller`]; only valid until OpenRGB's device list changes.
-    pub id: u64,
-    /// Name
-    pub name: String,
-    /// Vendor
-    #[serde(default)]
-    pub vendor: String,
-    /// Location
-    #[serde(default)]
-    pub location: String,
-    /// Serial
-    #[serde(default)]
-    pub serial: String,
-    /// Device type, e.g. `"keyboard"` (see [`crate::DeviceType`])
-    #[serde(rename = "type", default)]
-    pub device_type: String,
-    /// Number of LEDs
-    pub leds: u32,
-    /// Created by this plugin
-    #[serde(default)]
-    pub own: bool,
-}
-
-impl Controller {
-    /// Identity that survives OpenRGB restarts: name, location and serial.
-    #[must_use]
-    pub fn stable_key(&self) -> String {
-        format!("{}|{}|{}", self.name, self.location, self.serial)
+    /// Sets LEDs `start..start + colors.len()` without sending them to the device.
+    fn controller_set_leds(&self, _id: u64, _start: u32, _colors: &[u32]) {}
+    /// Sends the device's colours to the hardware.
+    fn controller_update(&self, _id: u64) {}
+    /// Activates the first mode called `name`; `false` when there is none.
+    fn controller_set_mode(&self, _id: u64, _name: &str) -> bool {
+        false
+    }
+    /// The device's current colours.
+    fn controller_colors(&self, _id: u64) -> Vec<u32> {
+        Vec::new()
+    }
+    /// OpenRGB's configuration directory (empty if unknown).
+    fn config_dir(&self) -> String {
+        String::new()
+    }
+    /// Any key of OpenRGB's settings as JSON (`{}` when unset).
+    fn settings_key(&self, _key: &str) -> String {
+        "{}".to_owned()
+    }
+    /// Names of OpenRGB's profiles as a JSON array.
+    fn profile_list(&self) -> String {
+        "[]".to_owned()
+    }
+    /// Saves a profile containing this plugin's data; `false` on failure.
+    fn save_profile(&self, _name: &str, _plugin_json: &str) -> bool {
+        false
+    }
+    /// Shows an RGBA8 image in a canvas item.
+    fn ui_image(&self, _id: &str, _width: u32, _height: u32, _rgba: &[u8]) {}
+    /// Opens a window (JSON, see [`crate::ui::Window`]).
+    fn window_open(&self, _json: &str) {}
+    /// Closes a window.
+    fn window_close(&self, _id: &str) {}
+    /// Opens a URL or local path with the desktop's default handler.
+    fn open_url(&self, _url: &str) {}
+    /// Puts text on the clipboard.
+    fn clipboard_set(&self, _text: &str) {}
+    /// Runs a modal file chooser (JSON, see [`crate::ui::FileDialog`]); `None` when cancelled.
+    fn file_dialog(&self, _json: &str) -> Option<String> {
+        None
     }
 }
 
@@ -200,7 +210,103 @@ impl Host {
         self.inner.backend.controller_set_colors(id, &raw);
     }
 
-    /// Pushes a change to the settings tab (any thread).
+    /// Sets LEDs `start..start + colors.len()` of any OpenRGB device (device-wide indices)
+    /// without changing its mode or writing to the hardware; follow with
+    /// [`Host::update_controller`]. Stale ids are ignored.
+    pub fn set_controller_leds(&self, id: u64, start: u32, colors: &[Color]) {
+        let raw: Vec<u32> = colors.iter().map(|c| c.to_openrgb()).collect();
+        self.inner.backend.controller_set_leds(id, start, &raw);
+    }
+
+    /// Sends a device's current colours to the hardware (`UpdateLEDs`).
+    pub fn update_controller(&self, id: u64) {
+        self.inner.backend.controller_update(id);
+    }
+
+    /// Activates the first mode called `name` (e.g. `"Direct"`); `false` when there is none.
+    #[must_use]
+    pub fn set_controller_mode(&self, id: u64, name: &str) -> bool {
+        self.inner.backend.controller_set_mode(id, name)
+    }
+
+    /// A device's current colours, one per LED (empty for stale ids).
+    #[must_use]
+    pub fn controller_colors(&self, id: u64) -> Vec<Color> {
+        self.inner
+            .backend
+            .controller_colors(id)
+            .into_iter()
+            .map(Color::from_openrgb)
+            .collect()
+    }
+
+    /// OpenRGB's configuration directory, e.g. `%APPDATA%\OpenRGB`.
+    #[must_use]
+    pub fn config_dir(&self) -> Option<PathBuf> {
+        let dir = self.inner.backend.config_dir();
+        (!dir.is_empty()).then(|| PathBuf::from(dir))
+    }
+
+    /// Reads any key of OpenRGB's settings (e.g. `"UserInterface"`); `Value::Null` if unset.
+    #[must_use]
+    pub fn settings_key(&self, key: &str) -> serde_json::Value {
+        serde_json::from_str(&self.inner.backend.settings_key(key)).unwrap_or_default()
+    }
+
+    /// Names of OpenRGB's saved profiles.
+    #[must_use]
+    pub fn profiles(&self) -> Vec<String> {
+        serde_json::from_str(&self.inner.backend.profile_list()).unwrap_or_default()
+    }
+
+    /// Saves an OpenRGB profile whose data for this plugin is `plugin_data`; `false` on failure.
+    #[must_use]
+    pub fn save_profile(&self, name: &str, plugin_data: &serde_json::Value) -> bool {
+        self.inner
+            .backend
+            .save_profile(name, &plugin_data.to_string())
+    }
+
+    /// Shows an image in a [`crate::ui::Item::Canvas`] (any thread).
+    pub fn show_image(&self, canvas_id: &str, image: &Image) {
+        if image.is_valid() {
+            self.inner
+                .backend
+                .ui_image(canvas_id, image.width, image.height, &image.rgba);
+        }
+    }
+
+    /// Opens a window; reopening an open id replaces its contents.
+    pub fn open_window(&self, window: &Window) {
+        if let Ok(json) = serde_json::to_string(window) {
+            self.inner.backend.window_open(&json);
+        }
+    }
+
+    /// Closes a window (reports its "closed" event).
+    pub fn close_window(&self, id: &str) {
+        self.inner.backend.window_close(id);
+    }
+
+    /// Opens a URL, or a local file or folder, with the desktop's default handler.
+    pub fn open_url(&self, url: &str) {
+        self.inner.backend.open_url(url);
+    }
+
+    /// Puts text on the clipboard.
+    pub fn set_clipboard(&self, text: &str) {
+        self.inner.backend.clipboard_set(text);
+    }
+
+    /// Runs a modal file chooser; `None` when cancelled. Blocks until the user decides, so call
+    /// it from [`crate::Plugin::on_ui_event`] (the GUI thread) or a thread that may wait.
+    #[must_use]
+    pub fn pick_file(&self, dialog: &FileDialog) -> Option<PathBuf> {
+        let json = serde_json::to_string(dialog).ok()?;
+        self.inner.backend.file_dialog(&json).map(PathBuf::from)
+    }
+
+    /// Pushes a change to the settings tab or an open window (any thread).
     pub fn update_ui(&self, update: &Update) {
         if let Ok(json) = serde_json::to_string(update) {
             self.inner.backend.ui_update(&json);
