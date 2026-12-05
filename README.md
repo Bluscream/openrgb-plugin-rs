@@ -7,7 +7,13 @@ moc-generated metadata. Rust cannot produce that on its own, and there are no ma
 bindings for it. This workspace solves it once:
 
 - **`openrgb-plugin`**: what your plugin depends on. A [`Plugin`] trait, a `Host` handle (log,
-  settings, virtual devices, settings tab) and `export_plugin!`.
+  settings, virtual devices, settings tab, listing and painting every OpenRGB device with
+  `controllers()` / `paint_controller()`) and `export_plugin!`.
+
+Plugins built with it: [openrgb-hass-plugin-rs](https://github.com/Bluscream/openrgb-hass-plugin-rs)
+(Home Assistant lights), [openrgb-mass-plugin-rs](https://github.com/Bluscream/openrgb-mass-plugin-rs)
+(Music Assistant album-art colours), [openrgb-kitchen-sink-plugin-rs](https://github.com/Bluscream/openrgb-kitchen-sink-plugin-rs)
+(every SDK feature); start your own from [openrgb-plugin-template-rs](https://github.com/Bluscream/openrgb-plugin-template-rs).
 - **`openrgb-plugin-build`**: called from your `build.rs`. Generates the plugin metadata, runs
   Qt's `moc` and compiles a small, fixed C++ shim into your plugin. The shim implements OpenRGB's
   plugin interface and forwards everything to Rust over a small C ABI (`cpp/openrgb_rs.h`),
