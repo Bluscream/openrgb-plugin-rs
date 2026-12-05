@@ -61,11 +61,14 @@ public:
     uint32_t    deviceGetColors(uint64_t device, uint32_t* out, uint32_t capacity);
     void        deviceSetColors(uint64_t device, const uint32_t* colors, uint32_t count);
     void        uiUpdate(const char* json);
+    std::string controllersJson();
+    void        controllerSetColors(uint64_t id, const uint32_t* colors, uint32_t count);
 
     void        deviceChanged(uint64_t rust_id);   // from OpenRGB's device callbacks
 
 private:
     RGBControllerInterface* controllerFor(uint64_t device);
+    RGBControllerInterface* liveController(uint64_t id);
     nlohmann::json          infoJson();
 
     void*                                                           rust_ = nullptr;

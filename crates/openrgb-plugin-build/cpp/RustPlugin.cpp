@@ -5,6 +5,7 @@
 
 #include <QMetaObject>
 
+#include <algorithm>
 #include <thread>
 #include <utility>
 
@@ -140,6 +141,10 @@ RustPlugin::RustPlugin()
     host_.device_get_colors = [](void* c, uint64_t d, uint32_t* o, uint32_t n) { return self(c)->deviceGetColors(d, o, n); };
     host_.device_set_colors = [](void* c, uint64_t d, const uint32_t* col, uint32_t n) { self(c)->deviceSetColors(d, col, n); };
     host_.ui_update         = [](void* c, const char* j) { self(c)->uiUpdate(j); };
+    host_.controllers       = [](void* c) { return copyString(self(c)->controllersJson()); };
+    host_.controller_set_colors = [](void* c, uint64_t id, const uint32_t* col, uint32_t n) {
+        self(c)->controllerSetColors(id, col, n);
+    };
 }
 
 RustPlugin::~RustPlugin()
@@ -363,6 +368,79 @@ void RustPlugin::uiUpdate(const char* json)
             w->apply(update);
         }
     }, Qt::QueuedConnection);
+}
+
+// ids are the controller pointers; only accepted while the controller is still in OpenRGB's list.
+RGBControllerInterface* RustPlugin::liveController(uint64_t id)
+{
+    if(api_ == nullptr)
+    {
+        return nullptr;
+    }
+    for(RGBControllerInterface* c : api_->GetRGBControllers())
+    {
+        if(reinterpret_cast<uint64_t>(c) == id)
+        {
+            return c;
+        }
+    }
+    return nullptr;
+}
+
+std::string RustPlugin::controllersJson()
+{
+    nlohmann::json list = nlohmann::json::array();
+    if(api_ == nullptr)
+    {
+        return list.dump();
+    }
+
+    std::vector<RGBControllerInterface*> own;
+    {
+        const std::lock_guard lock(devicesMutex_);
+        for(const auto& entry : devices_)
+        {
+            own.push_back(entry.second->controller);
+        }
+    }
+    for(RGBControllerInterface* c : api_->GetRGBControllers())
+    {
+        std::string type = "unknown";
+        for(const auto& [name, value] : deviceTypes())
+        {
+            if(value == c->GetDeviceType())
+            {
+                type = name;
+            }
+        }
+        list.push_back({
+            {"id", reinterpret_cast<uint64_t>(c)},
+            {"name", c->GetName()},
+            {"vendor", c->GetVendor()},
+            {"location", c->GetLocation()},
+            {"serial", c->GetSerial()},
+            {"type", type},
+            {"leds", c->GetLEDCount()},
+            {"own", std::find(own.begin(), own.end(), c) != own.end()},
+        });
+    }
+    return list.dump();
+}
+
+void RustPlugin::controllerSetColors(uint64_t id, const uint32_t* colors, uint32_t count)
+{
+    RGBControllerInterface* c = liveController(id);
+    if(c == nullptr || count == 0)
+    {
+        return;
+    }
+    c->SetCustomMode();
+    const unsigned int leds = c->GetLEDCount();
+    for(unsigned int i = 0; i < leds; i++)
+    {
+        c->SetColor(i, colors[i < count ? i : count - 1]);   // fewer colours: repeat the last one
+    }
+    c->UpdateLEDs();
 }
 
 void RustPlugin::deviceChanged(uint64_t rust_id)

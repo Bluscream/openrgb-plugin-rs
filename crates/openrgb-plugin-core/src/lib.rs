@@ -11,7 +11,7 @@ pub mod ui;
 
 pub use color::Color;
 pub use device::{Device, DeviceHandler, DeviceSpec, DeviceType, Matrix, ZoneKind, ZoneSpec};
-pub use host::{Backend, Error, Host, LogLevel};
+pub use host::{Backend, Controller, Error, Host, LogLevel};
 
 use serde::Serialize;
 

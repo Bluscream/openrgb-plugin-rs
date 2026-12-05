@@ -55,6 +55,46 @@ pub trait Backend: Send + Sync {
     fn device_set_colors(&self, device: u64, colors: &[u32]);
     /// Partial update of the settings tab.
     fn ui_update(&self, json: &str);
+    /// Every device in OpenRGB as a JSON array (see [`Controller`]).
+    fn controllers(&self) -> String {
+        "[]".to_owned()
+    }
+    /// Puts a device in its direct mode and shows `colors` (one per LED).
+    fn controller_set_colors(&self, _id: u64, _colors: &[u32]) {}
+}
+
+/// A device known to OpenRGB (hardware, other plugins' or this plugin's own).
+#[derive(Debug, Clone, PartialEq, Eq, serde::Deserialize)]
+pub struct Controller {
+    /// Handle for [`Host::paint_controller`]; only valid until OpenRGB's device list changes.
+    pub id: u64,
+    /// Name
+    pub name: String,
+    /// Vendor
+    #[serde(default)]
+    pub vendor: String,
+    /// Location
+    #[serde(default)]
+    pub location: String,
+    /// Serial
+    #[serde(default)]
+    pub serial: String,
+    /// Device type, e.g. `"keyboard"` (see [`crate::DeviceType`])
+    #[serde(rename = "type", default)]
+    pub device_type: String,
+    /// Number of LEDs
+    pub leds: u32,
+    /// Created by this plugin
+    #[serde(default)]
+    pub own: bool,
+}
+
+impl Controller {
+    /// Identity that survives OpenRGB restarts: name, location and serial.
+    #[must_use]
+    pub fn stable_key(&self) -> String {
+        format!("{}|{}|{}", self.name, self.location, self.serial)
+    }
 }
 
 type Handlers = HashMap<u64, (u64, Weak<dyn DeviceHandler>)>;
@@ -145,6 +185,19 @@ impl Host {
             rust_id,
             _handler: handler,
         })
+    }
+
+    /// Every device currently in OpenRGB. Empty if the list cannot be read.
+    #[must_use]
+    pub fn controllers(&self) -> Vec<Controller> {
+        serde_json::from_str(&self.inner.backend.controllers()).unwrap_or_default()
+    }
+
+    /// Shows `colors` on any OpenRGB device (switching it to its direct mode). Fewer colours
+    /// than LEDs repeat the last colour. Stale ids are ignored.
+    pub fn paint_controller(&self, id: u64, colors: &[Color]) {
+        let raw: Vec<u32> = colors.iter().map(|c| c.to_openrgb()).collect();
+        self.inner.backend.controller_set_colors(id, &raw);
     }
 
     /// Pushes a change to the settings tab (any thread).

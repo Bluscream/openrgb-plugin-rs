@@ -13,7 +13,7 @@
 extern "C" {
 #endif
 
-#define ORGB_RS_ABI_VERSION 1
+#define ORGB_RS_ABI_VERSION 2
 
 typedef struct OrgbHost
 {
@@ -36,6 +36,13 @@ typedef struct OrgbHost
 
     // Settings tab: partial update, see openrgb_plugin::ui::Update. Applied on the GUI thread.
     void     (*ui_update)(void* ctx, const char* json);
+
+    // --- ABI 2: every device in OpenRGB (hardware and plugin devices) ---
+    // JSON array of {"id", "name", "vendor", "location", "serial", "type", "leds", "own"}.
+    // ids are only valid until the device list changes; stale ids are ignored.
+    char*    (*controllers)(void* ctx);
+    // Switches the device to its direct/custom mode and shows `colors` (one per LED).
+    void     (*controller_set_colors)(void* ctx, uint64_t id, const uint32_t* colors, uint32_t count);
 } OrgbHost;
 
 // Implemented by the Rust plugin.

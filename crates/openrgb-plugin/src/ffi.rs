@@ -45,9 +45,11 @@ pub struct OrgbHost {
     device_get_colors: extern "C" fn(*mut c_void, u64, *mut u32, u32) -> u32,
     device_set_colors: extern "C" fn(*mut c_void, u64, *const u32, u32),
     ui_update: extern "C" fn(*mut c_void, *const c_char),
+    controllers: extern "C" fn(*mut c_void) -> *mut c_char,
+    controller_set_colors: extern "C" fn(*mut c_void, u64, *const u32, u32),
 }
 
-const ABI_VERSION: u32 = 1;
+const ABI_VERSION: u32 = 2;
 const MAX_LEDS: usize = 4096;
 
 // SAFETY: the shim documents every host function as callable from any thread, and `ctx`
@@ -66,16 +68,7 @@ impl Backend for OrgbHost {
     }
 
     fn settings(&self) -> String {
-        let raw = (self.get_settings)(self.ctx);
-        if raw.is_null() {
-            return "{}".to_owned();
-        }
-        // SAFETY: non-null strings from the host are NUL-terminated and owned by us until freed.
-        let s = unsafe { CStr::from_ptr(raw) }
-            .to_string_lossy()
-            .into_owned();
-        (self.free_string)(raw);
-        s
+        self.take_string((self.get_settings)(self.ctx), "{}")
     }
 
     fn set_settings(&self, json: &str) {
@@ -112,6 +105,30 @@ impl Backend for OrgbHost {
 
     fn ui_update(&self, json: &str) {
         (self.ui_update)(self.ctx, c_string(json).as_ptr());
+    }
+
+    fn controllers(&self) -> String {
+        self.take_string((self.controllers)(self.ctx), "[]")
+    }
+
+    fn controller_set_colors(&self, id: u64, colors: &[u32]) {
+        let count = u32::try_from(colors.len()).unwrap_or(u32::MAX);
+        (self.controller_set_colors)(self.ctx, id, colors.as_ptr(), count);
+    }
+}
+
+impl OrgbHost {
+    /// Copies and frees a string returned by the host.
+    fn take_string(&self, raw: *mut c_char, fallback: &str) -> String {
+        if raw.is_null() {
+            return fallback.to_owned();
+        }
+        // SAFETY: non-null strings from the host are NUL-terminated and owned by us until freed.
+        let s = unsafe { CStr::from_ptr(raw) }
+            .to_string_lossy()
+            .into_owned();
+        (self.free_string)(raw);
+        s
     }
 }
 
