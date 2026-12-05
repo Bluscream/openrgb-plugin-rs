@@ -3,6 +3,8 @@
 // FormWidget: panels, scroll areas, tabs and menus.
 #include "FormWidget.h"
 
+#include "FormHelpers.h"
+
 #include <QBoxLayout>
 #include <QFormLayout>
 #include <QFrame>
