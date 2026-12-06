@@ -40,7 +40,7 @@ What a plugin can do (C ABI 3):
   notifications.
 
 > [!NOTE]
-> This project was written largely by AI coding agents (Anthropic's Claude) under the maintainer's direction and review. It is tested (see the test sections), but expect rough edges; issues and reports are welcome.
+> This project was written largely by AI coding agents (Anthropic's Claude) under the maintainer's direction and review. It has automated tests, but expect rough edges; issues and reports are welcome.
 
 ## Example
 
