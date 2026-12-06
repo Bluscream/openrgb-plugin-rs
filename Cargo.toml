@@ -3,16 +3,16 @@ resolver = "3"
 members = ["crates/openrgb-plugin-core", "crates/openrgb-plugin", "crates/openrgb-plugin-build", "examples/hello-plugin"]
 
 [workspace.package]
-version = "0.2.0"
+version = "0.2.1"
 edition = "2024"
 rust-version = "1.88"
-license = "GPL-2.0-or-later"
+license = "0BSD"
 repository = "https://github.com/Bluscream/openrgb-plugin-rs"
 
 [workspace.dependencies]
-openrgb-plugin-core = { path = "crates/openrgb-plugin-core", version = "0.2.0" }
-openrgb-plugin = { path = "crates/openrgb-plugin", version = "0.2.0" }
-openrgb-plugin-build = { path = "crates/openrgb-plugin-build", version = "0.2.0" }
+openrgb-plugin-core = { path = "crates/openrgb-plugin-core", version = "0.2.1" }
+openrgb-plugin = { path = "crates/openrgb-plugin", version = "0.2.1" }
+openrgb-plugin-build = { path = "crates/openrgb-plugin-build", version = "0.2.1" }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 thiserror = "2"

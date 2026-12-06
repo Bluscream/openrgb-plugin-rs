@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-2.0-or-later
+// SPDX-License-Identifier: 0BSD
 //
 // FormWidget: panels, scroll areas, tabs and menus.
 #include "FormWidget.h"

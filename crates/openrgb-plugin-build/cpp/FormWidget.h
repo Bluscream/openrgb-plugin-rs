@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-2.0-or-later
+// SPDX-License-Identifier: 0BSD
 //
 // Renders a Rust plugin's settings tab (or a window) from JSON (openrgb_plugin::ui::Form) and
 // reports user input back as JSON events, so Rust plugins need no Qt bindings for their UI.

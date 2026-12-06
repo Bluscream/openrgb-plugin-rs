@@ -86,10 +86,10 @@ export_plugin!(Hello::default());
 crate-type = ["cdylib"]
 
 [dependencies]
-openrgb-plugin = { git = "https://github.com/Bluscream/openrgb-plugin-rs", tag = "v0.2.0" }
+openrgb-plugin = { git = "https://github.com/Bluscream/openrgb-plugin-rs", tag = "v0.2.1" }
 
 [build-dependencies]
-openrgb-plugin-build = { git = "https://github.com/Bluscream/openrgb-plugin-rs", tag = "v0.2.0" }
+openrgb-plugin-build = { git = "https://github.com/Bluscream/openrgb-plugin-rs", tag = "v0.2.1" }
 ```
 
 The tag is the [latest release](https://github.com/Bluscream/openrgb-plugin-rs/releases/latest);
@@ -144,4 +144,6 @@ background thread. Linux is designed for (symbol re-export, `-fPIC` via `cc`) bu
 
 ## License
 
-GPL-2.0-or-later, like OpenRGB, whose plugin headers are vendored.
+The source in this repository is [0BSD](LICENSE) (use it for anything, no attribution needed), except the vendored third-party headers in `crates/openrgb-plugin-build/vendor/openrgb`, which keep their own licences ([list](crates/openrgb-plugin-build/vendor/openrgb/README.md)): OpenRGB's plugin interface headers (GPL-2.0-or-later) and nlohmann/json (MIT).
+
+Built plugins are a different matter: the DLL / .so links OpenRGB's GPL-2.0-or-later plugin interface (vendored here) and Qt (LGPL-3.0), and is loaded into OpenRGB (GPL-2.0-or-later). Whoever distributes a built plugin should treat the binary as GPL-2.0-or-later and comply with the Qt licence. This is a summary, not legal advice.

@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-2.0-or-later
+// SPDX-License-Identifier: 0BSD
 //
 // C ABI between the C++ OpenRGB plugin shim and the Rust plugin (openrgb-plugin crate,
 // src/ffi.rs mirrors this file). Structured data crosses as UTF-8 JSON strings.

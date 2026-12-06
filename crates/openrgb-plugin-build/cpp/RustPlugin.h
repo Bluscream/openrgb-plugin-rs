@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-2.0-or-later
+// SPDX-License-Identifier: 0BSD
 //
 // The OpenRGB-facing half of a Rust plugin: implements OpenRGBPluginInterface and forwards
 // everything to the Rust side through openrgb_rs.h. Identical for every Rust plugin; the

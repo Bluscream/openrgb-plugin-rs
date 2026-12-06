@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-2.0-or-later
+// SPDX-License-Identifier: 0BSD
 //
 // FormWidget: input kinds, their values and value updates.
 #include "FormWidget.h"

@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-2.0-or-later
+// SPDX-License-Identifier: 0BSD
 //
 // Widget classes used by FormWidget for the newer item kinds. None of them declares signals
 // (the build runs moc on RustPlugin.h only); they report changes through std::function.

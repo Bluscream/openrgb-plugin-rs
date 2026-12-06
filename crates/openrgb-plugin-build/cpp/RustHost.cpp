@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-2.0-or-later
+// SPDX-License-Identifier: 0BSD
 //
 // RustPlugin: OpenRGB's devices, windows, dialogs and the other ABI 3 host functions.
 #include "RustPlugin.h"
