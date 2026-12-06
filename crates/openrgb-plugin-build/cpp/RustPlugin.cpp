@@ -220,7 +220,7 @@ void RustPlugin::sendEvent(const std::string& json)
 
 QWidget* RustPlugin::GetWidget()
 {
-    if(!widget_)
+    if(!page_)
     {
         char* form = orgb_rs_ui(rust_);
         if(form == nullptr)
@@ -230,8 +230,15 @@ QWidget* RustPlugin::GetWidget()
         widget_ = new FormWidget(nlohmann::json::parse(form, nullptr, false),
                                  [this](const std::string& event) { sendEvent(event); }, liveEvents_);
         orgb_rs_free_string(form);
+        // The tab scrolls instead of growing: without the scroll area the form's minimum size
+        // becomes the main window's, so content that grows (items replaced by an update) made
+        // Qt enlarge OpenRGB's window.
+        page_ = new QScrollArea();
+        page_->setWidgetResizable(true);
+        page_->setFrameShape(QFrame::NoFrame);
+        page_->setWidget(widget_);
     }
-    return widget_;
+    return page_;
 }
 
 QMenu* RustPlugin::GetTrayMenu()

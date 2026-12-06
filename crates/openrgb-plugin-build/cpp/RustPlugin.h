@@ -15,6 +15,7 @@
 #include <QImage>
 #include <QObject>
 #include <QPointer>
+#include <QScrollArea>
 
 #include <cstdint>
 #include <functional>
@@ -123,6 +124,8 @@ private:
     };
 
     QPointer<FormWidget>                                               widget_;
+    /// The tab OpenRGB shows: a scroll area around `widget_`
+    QPointer<QScrollArea>                                              page_;
     std::map<std::string, Window>                                      windows_;   // GUI thread only
     std::mutex                                                         watchedMutex_;
     std::set<RGBControllerInterface*>                                  watched_;
