@@ -65,6 +65,75 @@ pub struct Split {
     pub stretch: bool,
 }
 
+impl Split {
+    /// A draggable divider between `first` and `second` (side by side, or stacked with
+    /// `vertical`), growing with the parent. `saved` are the sizes last reported by
+    /// [`super::Event::resized`] (kept in the plugin's settings, empty at first): when there
+    /// is one non-zero size per pane they are restored, raised to `min_sizes`; otherwise Qt
+    /// sizes the panes from their contents. A helper only: set the fields directly for
+    /// anything else.
+    #[must_use]
+    pub fn panes(
+        id: impl Into<String>,
+        first: Item,
+        second: Item,
+        vertical: bool,
+        saved: &[u32],
+        min_sizes: [u32; 2],
+    ) -> Self {
+        Self {
+            id: id.into(),
+            items: vec![first, second],
+            sizes: restored_sizes(saved, &min_sizes),
+            min_sizes: min_sizes.to_vec(),
+            vertical,
+            stretch: true,
+        }
+    }
+}
+
+/// `saved` raised to `min_sizes` when it has one non-zero size per pane, else empty.
+fn restored_sizes(saved: &[u32], min_sizes: &[u32]) -> Vec<u32> {
+    if saved.len() == min_sizes.len() && saved.iter().all(|s| *s > 0) {
+        saved
+            .iter()
+            .zip(min_sizes)
+            .map(|(s, m)| (*s).max(*m))
+            .collect()
+    } else {
+        Vec::new()
+    }
+}
+
+#[cfg(test)]
+mod split_tests {
+    use super::*;
+
+    fn label() -> Item {
+        Item::Label {
+            id: String::new(),
+            text: String::new(),
+        }
+    }
+
+    #[test]
+    fn panes_restore_complete_saved_sizes_above_the_minimum() {
+        let s = Split::panes("c", label(), label(), true, &[10, 900], [260, 360]);
+        assert_eq!(s.sizes, [260, 900]);
+        assert_eq!(s.min_sizes, [260, 360]);
+        assert!(s.vertical && s.stretch);
+        let none: [u32; 0] = [];
+        assert_eq!(
+            Split::panes("c", label(), label(), false, &[], [1, 1]).sizes,
+            none
+        );
+        assert_eq!(
+            Split::panes("c", label(), label(), false, &[5, 0], [1, 1]).sizes,
+            none
+        );
+    }
+}
+
 /// Scrollable vertical container whose children can be replaced with
 /// [`super::Update::items`].
 #[derive(Debug, Clone, Default, Serialize)]

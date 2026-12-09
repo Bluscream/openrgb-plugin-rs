@@ -184,11 +184,40 @@ impl Event {
     pub fn value_str(&self) -> Option<&str> {
         self.value.as_ref().and_then(Value::as_str)
     }
+
+    /// The pane sizes of a "resized" event from the [`super::Split`] `id`, when it reports
+    /// exactly `panes` of them. Store them in the plugin's settings and hand them back to
+    /// [`super::Split::panes`] to restore the layout.
+    #[must_use]
+    pub fn resized(&self, id: &str, panes: usize) -> Option<Vec<u32>> {
+        if self.id != id || self.event != "resized" {
+            return None;
+        }
+        let sizes: Vec<u32> = self
+            .value
+            .as_ref()?
+            .as_array()?
+            .iter()
+            .filter_map(|v| v.as_u64().and_then(|s| u32::try_from(s).ok()))
+            .collect();
+        (sizes.len() == panes).then_some(sizes)
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn resized_sizes_need_the_id_and_one_per_pane() {
+        let e: Event = serde_json::from_str(
+            r#"{"id":"columns","event":"resized","value":[300,700],"values":{}}"#,
+        )
+        .unwrap();
+        assert_eq!(e.resized("columns", 2), Some(vec![300, 700]));
+        assert_eq!(e.resized("rows", 2), None);
+        assert_eq!(e.resized("columns", 3), None);
+    }
 
     #[test]
     fn events_parse_values() {
