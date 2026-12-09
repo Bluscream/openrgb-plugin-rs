@@ -126,7 +126,8 @@ pub struct Event {
     pub id: String,
     /// "clicked", "toggled", "changed", "current", "mouse" or "closed".
     pub event: String,
-    /// Row key for "toggled", menu entry for "clicked" on a menu, page key for "current",
+    /// Row key for "toggled" and for "clicked" on a table, menu entry for "clicked" on a
+    /// menu, page key for "current",
     /// phase for "mouse".
     #[serde(default)]
     pub key: Option<String>,

@@ -289,9 +289,20 @@ QWidget* FormWidget::buildTable(const nlohmann::json& item, QWidget* parent)
         t->horizontalHeader()->setSectionResizeMode(1, QHeaderView::Stretch);
     }
     t->verticalHeader()->hide();
-    t->setSelectionMode(QAbstractItemView::NoSelection);
+    t->setSelectionMode(QAbstractItemView::SingleSelection);
+    t->setSelectionBehavior(QAbstractItemView::SelectRows);
     t->setEditTriggers(QAbstractItemView::NoEditTriggers);
     fillTable(t, item.value("rows", nlohmann::json::array()));
+    // A click on a row (not on its checkbox column) reports the row's key.
+    connect(t, &QTableWidget::cellClicked, this, [this, t, id](int row, int column) {
+        const QTableWidgetItem* cell = t->item(row, column);
+        const bool checkColumn = column == 0 && cell != nullptr && (cell->flags() & Qt::ItemIsUserCheckable);
+        if(cell == nullptr || checkColumn)
+        {
+            return;
+        }
+        emitEvent(id, "clicked", {{"key", cell->data(Qt::UserRole).toString().toStdString()}});
+    });
     connect(t, &QTableWidget::cellChanged, this, [this, t, id](int row, int column) {
         const QTableWidgetItem* cell = t->item(row, column);
         if(applying_ > 0 || column != 0 || cell == nullptr)
@@ -327,7 +338,9 @@ void FormWidget::fillTable(QTableWidget* table, const nlohmann::json& rows)
         }
         for(const auto& cell : cells)
         {
-            table->setItem(r, col++, new QTableWidgetItem(QString::fromStdString(cell)));
+            auto* text = new QTableWidgetItem(QString::fromStdString(cell));
+            text->setData(Qt::UserRole, qs(row, "key"));   // reported by "clicked"
+            table->setItem(r, col++, text);
         }
         r++;
     }

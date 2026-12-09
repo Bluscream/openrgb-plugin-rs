@@ -128,7 +128,8 @@ pub enum Item {
         label: String,
     },
     /// Table; rows with `checked` get a checkbox in the first column, toggling sends
-    /// [`Event`] with `event == "toggled"`, `key` and `checked`.
+    /// [`Event`] with `event == "toggled"`, `key` and `checked`; clicking a row (outside the
+    /// checkbox) selects it and sends `event == "clicked"` with the row's `key`.
     Table {
         /// Id
         id: String,
