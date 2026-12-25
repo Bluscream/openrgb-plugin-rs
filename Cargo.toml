@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crates/openrgb-plugin-core", "crates/openrgb-plugin", "crates/openrgb-plugin-build", "examples/hello-plugin"]
+members = ["crates/openrgb-plugin-core", "crates/openrgb-plugin", "crates/openrgb-plugin-build", "crates/openrgb-plugin-shim-tests", "examples/hello-plugin"]
 
 [workspace.package]
 version = "0.2.6"

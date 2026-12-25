@@ -137,6 +137,25 @@ plugin folder (`%APPDATA%\OpenRGB\plugins` or `~/.config/OpenRGB/plugins`).
 Gate: `cargo fmt --all --check`, `cargo clippy --workspace --all-targets --all-features`
 (pedantic, warnings are findings), `cargo test --workspace`, `cargo doc --workspace --no-deps`.
 
+## Testing
+
+`cargo test --workspace` (needs Qt like a build) runs, besides the unit tests:
+
+- **Shim tests** (`crates/openrgb-plugin-shim-tests`): a test plugin built like any plugin is
+  loaded through `QPluginLoader`, as OpenRGB loads plugins, into a C++ harness with a fake OpenRGB
+  (Qt's `offscreen` platform, no display). The fake models OpenRGB's device pages and its two
+  teardown orders, disabling a plugin while running and quitting, and reports any device page that
+  outlives its controller (the 0.2.4 crash on quit) and a missing settings-tab widget (the crash
+  at load for plugins without a form). The fakes of OpenRGB's interfaces are generated from
+  `vendor/openrgb` at build time.
+- **End-to-end** (opt-in): the same plugin in a real OpenRGB, which must quit cleanly while the
+  plugin has devices. It uses a temporary configuration, no hardware detection and its own SDK
+  port, so a running OpenRGB is not affected; Unix only, needs a display (or `xvfb-run`):
+
+  ```sh
+  OPENRGB_BIN=/path/to/OpenRGB.AppImage cargo test -p openrgb-plugin-shim-tests --test openrgb_quit -- --ignored
+  ```
+
 ## How it fits together
 
 | Piece | Role |
@@ -144,7 +163,7 @@ Gate: `cargo fmt --all --check`, `cargo clippy --workspace --all-targets --all-f
 | `cpp/RustPlugin.{h,cpp}` | The Qt plugin class OpenRGB loads; turns device descriptions into OpenRGB virtual devices (plugin API 5) and routes their colour callbacks to Rust |
 | `cpp/FormWidget.{h,cpp}` | Draws the settings tab from JSON, sends input back as JSON events |
 | `cpp/openrgb_rs.h` | The C ABI (version-checked at load) |
-| `openrgb-plugin/src/ffi.rs` | The only `unsafe` code: implements that ABI, catches panics so a bug in a plugin cannot take OpenRGB down, and re-exports the Qt entry points (a Rust `cdylib` would otherwise hide them on Linux) |
+| `openrgb-plugin/src/ffi.rs` | The only `unsafe` code of the library crates: implements that ABI, catches panics so a bug in a plugin cannot take OpenRGB down, and re-exports the Qt entry points (a Rust `cdylib` would otherwise hide them on Linux) |
 | `vendor/openrgb` | OpenRGB 1.1 plugin headers and nlohmann/json, so no OpenRGB checkout is needed |
 
 Devices added by plugins are not served by OpenRGB's SDK server (an OpenRGB design decision), so SDK
@@ -154,7 +173,9 @@ clients do not see them; profiles and the Effects plugin do.
 
 Tested on Windows with OpenRGB 1.1+ (Qt 6.8.3, MSVC): plugin loads, settings persist, a virtual
 device appears, colour changes made in OpenRGB reach the Rust handler, and the tab updates from a
-background thread. Linux is designed for (symbol re-export, `-fPIC` via `cc`) but not tested yet.
+background thread. Linux (OpenRGB 1.1 AppImage, Qt 6.8.2, GCC) is tested too: the plugins built
+with the SDK load, show their tabs and quit cleanly, and the shim tests pass. The shim tests are
+part of the CI gate for Windows as well, but have not been run on Windows yet.
 
 ## Logos and trademarks
 

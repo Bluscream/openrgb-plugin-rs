@@ -1,0 +1,36 @@
+[package]
+name = "openrgb-plugin-shim-tests"
+description = "Tests of the C++ shim against a fake OpenRGB: device lifetime at unload and quit"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish = false
+
+# The library is the plugin under test: the cdylib is what the C++ harness loads through
+# QPluginLoader, the way OpenRGB loads plugins. The rlib only carries the build script's native
+# libraries (the harness, Qt) into the test executables, which link it.
+[lib]
+name = "openrgb_shim_test_plugin"
+crate-type = ["cdylib", "rlib"]
+test = false
+doctest = false
+
+[[test]]
+name = "shim"
+# Qt wants its application object on the main thread, which libtest does not give a test.
+harness = false
+
+[[test]]
+name = "openrgb_quit"
+
+[dependencies]
+openrgb-plugin.workspace = true
+
+[build-dependencies]
+openrgb-plugin-build.workspace = true
+cc.workspace = true
+qt-build-utils.workspace = true
+
+[lints]
+workspace = true
