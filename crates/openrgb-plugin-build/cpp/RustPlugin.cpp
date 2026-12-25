@@ -3,6 +3,7 @@
 
 #include "FormWidget.h"
 
+#include <QLabel>
 #include <QMenu>
 #include <QMetaObject>
 #include <QThread>
@@ -225,20 +226,25 @@ QWidget* RustPlugin::GetWidget()
 {
     if(!page_)
     {
-        char* form = orgb_rs_ui(rust_);
-        if(form == nullptr)
-        {
-            return nullptr;
-        }
-        widget_ = new FormWidget(nlohmann::json::parse(form, nullptr, false),
-                                 [this](const std::string& event) { sendEvent(event); }, liveEvents_);
-        orgb_rs_free_string(form);
         // The tab scrolls instead of growing: without the scroll area the form's minimum size
         // becomes the main window's, so content that grows (items replaced by an update) made
         // Qt enlarge OpenRGB's window.
         page_ = new QScrollArea();
         page_->setWidgetResizable(true);
         page_->setFrameShape(QFrame::NoFrame);
+        char* form = orgb_rs_ui(rust_);
+        if(form == nullptr)
+        {
+            // OpenRGB adds a tab for every plugin and uses this widget unchecked (a null one
+            // crashed it at load), so a plugin without a form gets a tab saying so.
+            auto* none = new QLabel(QStringLiteral("This plugin has no settings."));
+            none->setAlignment(Qt::AlignCenter);
+            page_->setWidget(none);
+            return page_;
+        }
+        widget_ = new FormWidget(nlohmann::json::parse(form, nullptr, false),
+                                 [this](const std::string& event) { sendEvent(event); }, liveEvents_);
+        orgb_rs_free_string(form);
         page_->setWidget(widget_);
     }
     return page_;

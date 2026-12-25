@@ -77,7 +77,10 @@ pub trait Plugin: Send + Sync + 'static {
     /// OpenRGB is shutting down or the plugin was disabled. Stop threads, drop devices.
     fn unload(&self) {}
 
-    /// The settings tab, or `None` for no tab. Called once, after [`Plugin::load`].
+    /// The settings tab, or `None` for no settings. Called once, after [`Plugin::load`].
+    ///
+    /// OpenRGB gives every plugin a tab, so with `None` the tab only says that the plugin has
+    /// no settings.
     fn ui(&self) -> Option<ui::Form> {
         None
     }
