@@ -17,6 +17,7 @@
 #include <QPointer>
 #include <QScrollArea>
 
+#include <atomic>
 #include <cstdint>
 #include <functional>
 #include <map>
@@ -25,6 +26,7 @@
 #include <set>
 #include <string>
 #include <unordered_map>
+#include <vector>
 
 class FormWidget;
 class RustPlugin;
@@ -32,12 +34,12 @@ class RustPlugin;
 namespace orgb_rs
 {
 // One virtual device. object_ptr of its RGBController_Setup, so OpenRGB's callbacks find
-// their way back to the plugin and the Rust-side id.
+// their way back to the plugin and the Rust-side id. owner is cleared when the plugin unloads.
 struct HostDevice
 {
-    RustPlugin*             owner      = nullptr;
-    uint64_t                rust_id    = 0;
-    RGBControllerInterface* controller = nullptr;
+    std::atomic<RustPlugin*> owner      = nullptr;
+    uint64_t                 rust_id    = 0;
+    RGBControllerInterface*  controller = nullptr;
 };
 }
 
@@ -106,6 +108,7 @@ private:
     void                    watchControllers();
     void                    forgetControllers();
     void                    runOnGui(std::function<void()> fn, bool wait);
+    void                    retireDevice(std::unique_ptr<orgb_rs::HostDevice> dev);
 
     static void             controllerCallback(void* self, unsigned int reason, void* controller);
 
@@ -116,6 +119,9 @@ private:
     bool                                                               liveEvents_ = false;
     std::mutex                                                         devicesMutex_;
     std::unordered_map<uint64_t, std::unique_ptr<orgb_rs::HostDevice>> devices_;
+    /// Devices the Rust side dropped during Unload(); Unload() retires them on its own thread
+    std::vector<std::unique_ptr<orgb_rs::HostDevice>>                  unloadedDevices_;
+    std::atomic<bool>                                                  unloading_  = false;
     uint64_t                                                           nextDevice_ = 1;
     struct Window
     {

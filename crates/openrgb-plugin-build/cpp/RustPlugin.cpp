@@ -20,7 +20,10 @@ namespace
 void onDeviceChanged(void* self)
 {
     auto* dev = static_cast<HostDevice*>(self);
-    dev->owner->deviceChanged(dev->rust_id);
+    if(RustPlugin* owner = dev->owner.load())
+    {
+        owner->deviceChanged(dev->rust_id);
+    }
 }
 void onZoneChanged(void* self, int) { onDeviceChanged(self); }
 
@@ -284,19 +287,43 @@ void RustPlugin::Unload()
         }
     }
     windows_.clear();
+
+    // Devices the Rust side drops while it unloads (possibly on its own threads, which
+    // orgb_rs_unload may join) are collected by deviceRemove and retired here, on this thread.
+    unloading_ = true;
     orgb_rs_unload(rust_);
-    std::vector<uint64_t> ids;
+    std::vector<std::unique_ptr<HostDevice>> devices;
     {
         const std::lock_guard lock(devicesMutex_);
-        for(const auto& entry : devices_)
+        devices = std::move(unloadedDevices_);
+        unloadedDevices_.clear();
+        for(auto& entry : devices_)
         {
-            ids.push_back(entry.first);
+            devices.push_back(std::move(entry.second));
         }
+        devices_.clear();
     }
-    for(uint64_t id : ids)
+    for(auto& dev : devices)
     {
-        deviceRemove(id);
+        retireDevice(std::move(dev));
     }
+    unloading_ = false;
+}
+
+// Removes a device from OpenRGB when the plugin unloads, without deleting its controller.
+// OpenRGB's device pages rely on the controller outliving them. When the plugin is disabled at
+// run time, the unregistration below drops the page before it returns (OpenRGB updates the GUI
+// synchronously). At quit OpenRGB stops listening for device list updates before it unloads
+// the plugins, so the page lives on until the main window is destroyed, after the plugin, and
+// its destructor still calls the controller: deleting it here crashed OpenRGB on every quit.
+// The controller is therefore kept for the rest of the process (a few hundred bytes per device
+// and unload); its device callbacks no longer forward to the plugin object.
+void RustPlugin::retireDevice(std::unique_ptr<HostDevice> dev)
+{
+    dev->owner = nullptr;
+    api_->UnregisterVirtualRGBController(dev->controller);
+    // Intentionally leaked together with its controller, whose object_ptr it is.
+    static_cast<void>(dev.release());
 }
 
 void RustPlugin::OnProfileAboutToLoad()
@@ -441,8 +468,15 @@ void RustPlugin::deviceRemove(uint64_t device)
         }
         dev = std::move(it->second);
         devices_.erase(it);
+        if(unloading_)
+        {
+            unloadedDevices_.push_back(std::move(dev));
+            return;
+        }
     }
-    // OpenRGB requires (un)registration off the UI thread; the thread owns the device until done.
+    // While the plugin runs, OpenRGB's GUI drops the device page before Unregister returns, so
+    // the controller can be deleted afterwards. Unregistering blocks until the GUI thread has
+    // done that, hence off the UI thread; the thread owns the device until done.
     std::thread([api = api_, dev = std::move(dev)]() mutable {
         api->UnregisterVirtualRGBController(dev->controller);
         api->DeleteVirtualRGBController(dev->controller);
