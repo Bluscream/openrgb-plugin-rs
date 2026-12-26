@@ -9,7 +9,7 @@ use openrgb_plugin::{
     Color, Device, DeviceHandler, DeviceSpec, DeviceType, Host, LogLevel, Plugin, PluginInfo,
     ZoneSpec, export_plugin,
 };
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicI32, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 
 /// How many devices the plugin creates on load.
@@ -22,9 +22,17 @@ fn live() -> std::sync::MutexGuard<'static, Vec<Device>> {
     LIVE.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
-struct Ignore;
-impl DeviceHandler for Ignore {
-    fn on_colors(&self, _colors: &[Color]) {}
+static LAST_MODE: AtomicI32 = AtomicI32::new(-1);
+static COLOR_CALLS: AtomicI32 = AtomicI32::new(0);
+
+struct Record;
+impl DeviceHandler for Record {
+    fn on_colors(&self, _colors: &[Color]) {
+        COLOR_CALLS.fetch_add(1, Ordering::SeqCst);
+    }
+    fn on_mode(&self, mode: usize, _colors: &[Color]) {
+        LAST_MODE.store(i32::try_from(mode).unwrap_or(-1), Ordering::SeqCst);
+    }
 }
 
 struct ShimTest;
@@ -42,9 +50,10 @@ impl Plugin for ShimTest {
                 serial: format!("shim-test-{n}"),
                 device_type: DeviceType::Ledstrip,
                 zones: vec![ZoneSpec::linear("Strip", 4)],
+                modes: vec!["Rainbow".into()],
                 ..DeviceSpec::default()
             };
-            match host.create_device(&spec, Arc::new(Ignore)) {
+            match host.create_device(&spec, Arc::new(Record)) {
                 Ok(device) => devices.push(device),
                 Err(e) => host.log(LogLevel::Error, format!("[Shim test] {e}")),
             }
@@ -104,4 +113,27 @@ pub fn find_cdylib() -> Option<std::path::PathBuf> {
 #[unsafe(no_mangle)]
 pub extern "C" fn shim_test_drop_one_device() -> bool {
     live().pop().is_some()
+}
+
+/// The mode the plugin last heard of, -1 for none.
+#[allow(unsafe_code)] // only the symbol name, looked up by the harness; no unsafe code runs
+#[unsafe(no_mangle)]
+pub extern "C" fn shim_test_last_mode() -> i32 {
+    LAST_MODE.load(Ordering::SeqCst)
+}
+
+/// How often the plugin was sent colours.
+#[allow(unsafe_code)] // only the symbol name, looked up by the harness; no unsafe code runs
+#[unsafe(no_mangle)]
+pub extern "C" fn shim_test_color_calls() -> i32 {
+    COLOR_CALLS.load(Ordering::SeqCst)
+}
+
+/// Selects a mode of the first device, as a plugin mirroring its light does.
+#[allow(unsafe_code)] // only the symbol name, looked up by the harness; no unsafe code runs
+#[unsafe(no_mangle)]
+pub extern "C" fn shim_test_set_mode(mode: u32) {
+    if let Some(device) = live().first() {
+        device.set_mode(mode as usize);
+    }
 }

@@ -103,7 +103,8 @@ impl ZoneSpec {
     }
 }
 
-/// Description of a virtual device. Every device gets one "Direct" mode with per-LED colours.
+/// Description of a virtual device. Every device gets a "Direct" mode with per-LED colours,
+/// followed by the ones in [`modes`](Self::modes).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Default)]
 pub struct DeviceSpec {
     /// Device name
@@ -122,6 +123,12 @@ pub struct DeviceSpec {
     pub device_type: DeviceType,
     /// Zones; the device's LEDs are the zones' LEDs in order.
     pub zones: Vec<ZoneSpec>,
+    /// Names of further modes, e.g. effects the device runs on its own. They have no colours or
+    /// other parameters. Mode 0 is always "Direct", so `modes[0]` is mode 1.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub modes: Vec<String>,
+    /// The mode selected at first (0 is "Direct").
+    pub active_mode: usize,
 }
 
 impl DeviceSpec {
@@ -138,7 +145,19 @@ impl DeviceSpec {
 /// cheap and hand slow work to your own thread.
 pub trait DeviceHandler: Send + Sync + 'static {
     /// The device's LEDs now show `colors` (one per LED, zones in order).
+    ///
+    /// Only called while the device is in "Direct" mode.
     fn on_colors(&self, colors: &[Color]);
+
+    /// A mode was chosen (0 is "Direct", then [`DeviceSpec::modes`] in order), possibly the one
+    /// already active, and also after [`Device::set_mode`]. `colors` is what the LEDs hold.
+    ///
+    /// By default "Direct" shows `colors` and other modes are ignored.
+    fn on_mode(&self, mode: usize, colors: &[Color]) {
+        if mode == 0 {
+            self.on_colors(colors);
+        }
+    }
 }
 
 /// A device registered in OpenRGB. Removed from OpenRGB when dropped.
@@ -158,6 +177,12 @@ impl Device {
     /// Shows `colors` in OpenRGB without calling the handler (e.g. to mirror external state).
     pub fn set_colors(&self, colors: &[Color]) {
         self.host.device_set_colors(self.host_id, colors);
+    }
+
+    /// Selects a mode in OpenRGB (e.g. to mirror external state); out of range is ignored.
+    /// If that changes the mode, [`DeviceHandler::on_mode`] is called, from another thread.
+    pub fn set_mode(&self, mode: usize) {
+        self.host.device_set_mode(self.host_id, mode);
     }
 
     /// The colours OpenRGB currently holds for this device.

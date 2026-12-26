@@ -27,6 +27,14 @@ void onDeviceChanged(void* self)
     }
 }
 void onZoneChanged(void* self, int) { onDeviceChanged(self); }
+void onModeChanged(void* self)
+{
+    auto* dev = static_cast<HostDevice*>(self);
+    if(RustPlugin* owner = dev->owner.load())
+    {
+        owner->deviceModeChanged(dev->rust_id);
+    }
+}
 
 zone_type zoneType(const std::string& name)
 {
@@ -72,13 +80,22 @@ void fillSetup(RGBController_Setup& setup, const nlohmann::json& spec, HostDevic
     const auto type   = deviceTypes().find(str("device_type"));
     setup.type        = type == deviceTypes().end() ? DEVICE_TYPE_UNKNOWN : type->second;
     setup.flags       = CONTROLLER_FLAG_VIRTUAL;
-    setup.active_mode = 0;
 
     mode direct;
     direct.name       = "Direct";
     direct.flags      = MODE_FLAG_HAS_PER_LED_COLOR;
     direct.color_mode = MODE_COLORS_PER_LED;
     setup.modes       = {direct};
+    for(const auto& name : spec.value("modes", std::vector<std::string>()))
+    {
+        mode extra;
+        extra.name       = name;
+        extra.flags      = 0;
+        extra.color_mode = MODE_COLORS_NONE;
+        setup.modes.push_back(extra);
+    }
+    const auto active = spec.value("active_mode", 0U);
+    setup.active_mode = active < setup.modes.size() ? static_cast<int>(active) : 0;
 
     for(const auto& z : spec.value("zones", nlohmann::json::array()))
     {
@@ -109,7 +126,7 @@ void fillSetup(RGBController_Setup& setup, const nlohmann::json& spec, HostDevic
     setup.DeviceUpdateLEDs      = &onDeviceChanged;
     setup.DeviceUpdateZoneLEDs  = &onZoneChanged;
     setup.DeviceUpdateSingleLED = &onZoneChanged;
-    setup.DeviceUpdateMode      = &onDeviceChanged;
+    setup.DeviceUpdateMode      = &onModeChanged;
 }
 
 }
@@ -167,6 +184,8 @@ RustPlugin::RustPlugin()
     host_.open_url              = [](void* c, const char* u) { self(c)->openUrl(u); };
     host_.clipboard_set         = [](void* c, const char* t) { self(c)->clipboardSet(t); };
     host_.file_dialog           = [](void* c, const char* j) { return self(c)->fileDialog(j); };
+    host_.device_get_mode       = [](void* c, uint64_t d) { return self(c)->deviceGetMode(d); };
+    host_.device_set_mode       = [](void* c, uint64_t d, uint32_t m) { self(c)->deviceSetMode(d, m); };
 }
 
 RustPlugin::~RustPlugin()
@@ -518,7 +537,28 @@ void RustPlugin::deviceSetColors(uint64_t device, const uint32_t* colors, uint32
     }
 }
 
+uint32_t RustPlugin::deviceGetMode(uint64_t device)
+{
+    RGBControllerInterface* c    = controllerFor(device);
+    const int               mode = c == nullptr ? 0 : c->GetActiveMode();
+    return mode > 0 ? static_cast<uint32_t>(mode) : 0;
+}
+
+void RustPlugin::deviceSetMode(uint64_t device, uint32_t mode)
+{
+    RGBControllerInterface* c = controllerFor(device);
+    if(c != nullptr && mode < c->GetModeCount() && deviceGetMode(device) != mode)
+    {
+        c->SetActiveMode(static_cast<int>(mode));
+    }
+}
+
 void RustPlugin::deviceChanged(uint64_t rust_id)
 {
     orgb_rs_device_changed(rust_, rust_id);
+}
+
+void RustPlugin::deviceModeChanged(uint64_t rust_id)
+{
+    orgb_rs_device_mode_changed(rust_, rust_id);
 }

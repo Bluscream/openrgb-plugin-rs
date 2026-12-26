@@ -105,35 +105,6 @@ fn restored_sizes(saved: &[u32], min_sizes: &[u32]) -> Vec<u32> {
     }
 }
 
-#[cfg(test)]
-mod split_tests {
-    use super::*;
-
-    fn label() -> Item {
-        Item::Label {
-            id: String::new(),
-            text: String::new(),
-        }
-    }
-
-    #[test]
-    fn panes_restore_complete_saved_sizes_above_the_minimum() {
-        let s = Split::panes("c", label(), label(), true, &[10, 900], [260, 360]);
-        assert_eq!(s.sizes, [260, 900]);
-        assert_eq!(s.min_sizes, [260, 360]);
-        assert!(s.vertical && s.stretch);
-        let none: [u32; 0] = [];
-        assert_eq!(
-            Split::panes("c", label(), label(), false, &[], [1, 1]).sizes,
-            none
-        );
-        assert_eq!(
-            Split::panes("c", label(), label(), false, &[5, 0], [1, 1]).sizes,
-            none
-        );
-    }
-}
-
 /// Scrollable vertical container whose children can be replaced with
 /// [`super::Update::items`].
 #[derive(Debug, Clone, Default, Serialize)]
@@ -504,4 +475,33 @@ pub struct Range {
     pub high: i64,
     /// Tooltip
     pub tooltip: String,
+}
+
+#[cfg(test)]
+mod split_tests {
+    use super::*;
+
+    fn label() -> Item {
+        Item::Label {
+            id: String::new(),
+            text: String::new(),
+        }
+    }
+
+    #[test]
+    fn panes_restore_complete_saved_sizes_above_the_minimum() {
+        let s = Split::panes("c", label(), label(), true, &[10, 900], [260, 360]);
+        assert_eq!(s.sizes, [260, 900]);
+        assert_eq!(s.min_sizes, [260, 360]);
+        assert!(s.vertical && s.stretch);
+        let none: [u32; 0] = [];
+        assert_eq!(
+            Split::panes("c", label(), label(), false, &[], [1, 1]).sizes,
+            none
+        );
+        assert_eq!(
+            Split::panes("c", label(), label(), false, &[5, 0], [1, 1]).sizes,
+            none
+        );
+    }
 }

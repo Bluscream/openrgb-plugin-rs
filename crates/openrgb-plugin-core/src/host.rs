@@ -55,6 +55,12 @@ pub trait Backend: Send + Sync {
     fn device_colors(&self, device: u64) -> Vec<u32>;
     /// Sets colours without notifying the plugin.
     fn device_set_colors(&self, device: u64, colors: &[u32]);
+    /// The active mode (0 is "Direct").
+    fn device_mode(&self, _device: u64) -> usize {
+        0
+    }
+    /// Selects a mode, notifying the plugin like a choice made in OpenRGB.
+    fn device_set_mode(&self, _device: u64, _mode: usize) {}
     /// Partial update of the settings tab.
     fn ui_update(&self, json: &str);
     /// Every device in OpenRGB as a JSON array (see [`Controller`]).
@@ -317,20 +323,30 @@ impl Host {
     /// glue in `openrgb-plugin`; not meant for plugins.
     #[doc(hidden)]
     pub fn device_changed(&self, rust_id: u64) {
-        let entry = self
-            .handlers()
-            .get(&rust_id)
-            .map(|(host_id, h)| (*host_id, h.upgrade()));
-        if let Some((host_id, Some(handler))) = entry {
-            let colors: Vec<Color> = self
-                .inner
-                .backend
-                .device_colors(host_id)
-                .into_iter()
-                .map(Color::from_openrgb)
-                .collect();
-            handler.on_colors(&colors);
+        if let Some((host_id, handler)) = self.live_handler(rust_id)
+            && self.inner.backend.device_mode(host_id) == 0
+        {
+            handler.on_colors(&self.device_colors(host_id));
         }
+    }
+
+    /// Routes OpenRGB's "mode changed" callback, as [`Host::device_changed`] does for colours.
+    #[doc(hidden)]
+    pub fn device_mode_changed(&self, rust_id: u64) {
+        if let Some((host_id, handler)) = self.live_handler(rust_id) {
+            let mode = self.inner.backend.device_mode(host_id);
+            handler.on_mode(mode, &self.device_colors(host_id));
+        }
+    }
+
+    fn live_handler(&self, rust_id: u64) -> Option<(u64, Arc<dyn DeviceHandler>)> {
+        let handlers = self.handlers();
+        let (host_id, handler) = handlers.get(&rust_id)?;
+        Some((*host_id, handler.upgrade()?))
+    }
+
+    pub(crate) fn device_set_mode(&self, host_id: u64, mode: usize) {
+        self.inner.backend.device_set_mode(host_id, mode);
     }
 
     pub(crate) fn device_update(&self, host_id: u64, spec: &DeviceSpec) {
@@ -372,8 +388,17 @@ mod tests {
     use super::*;
     use crate::device::ZoneSpec;
 
-    struct Fixed;
+    #[derive(Default)]
+    struct Fixed {
+        mode: std::sync::atomic::AtomicUsize,
+    }
     impl Backend for Fixed {
+        fn device_mode(&self, _: u64) -> usize {
+            self.mode.load(Ordering::Relaxed)
+        }
+        fn device_set_mode(&self, _: u64, mode: usize) {
+            self.mode.store(mode, Ordering::Relaxed);
+        }
         fn log(&self, _: LogLevel, _: &str) {}
         fn settings(&self) -> String {
             "{}".into()
@@ -401,7 +426,7 @@ mod tests {
 
     #[test]
     fn device_changed_reaches_only_live_handlers() {
-        let host = Host::new(Box::new(Fixed));
+        let host = Host::new(Box::new(Fixed::default()));
         let seen = Arc::new(Seen::default());
         let spec = DeviceSpec {
             zones: vec![ZoneSpec::linear("z", 2)],
@@ -420,5 +445,48 @@ mod tests {
         drop(device);
         host.device_changed(rust_id); // removed device: ignored
         assert_eq!(seen.0.lock().unwrap().len(), 1);
+    }
+
+    #[test]
+    fn colours_only_arrive_in_direct_mode() {
+        #[derive(Default)]
+        struct Modes(Seen, Mutex<Vec<usize>>);
+        impl DeviceHandler for Modes {
+            fn on_colors(&self, colors: &[Color]) {
+                self.0.on_colors(colors);
+            }
+            fn on_mode(&self, mode: usize, _: &[Color]) {
+                self.1.lock().unwrap().push(mode);
+            }
+        }
+        let host = Host::new(Box::new(Fixed::default()));
+        let modes = Arc::new(Modes::default());
+        let plain = Arc::new(Seen::default());
+        let spec = DeviceSpec {
+            modes: vec!["Rainbow".into()],
+            ..DeviceSpec::default()
+        };
+        let device = host.create_device(&spec, modes.clone()).unwrap();
+        let other = host.create_device(&spec, plain.clone()).unwrap();
+
+        device.set_mode(1);
+        for id in [device.rust_id, other.rust_id] {
+            host.device_mode_changed(id);
+            host.device_changed(id);
+        }
+        assert_eq!(*modes.1.lock().unwrap(), [1]);
+        assert!(modes.0.0.lock().unwrap().is_empty(), "not in Direct");
+        assert!(plain.0.lock().unwrap().is_empty());
+
+        device.set_mode(0);
+        for id in [device.rust_id, other.rust_id] {
+            host.device_mode_changed(id);
+        }
+        assert_eq!(*modes.1.lock().unwrap(), [1, 0]);
+        assert_eq!(
+            plain.0.lock().unwrap().len(),
+            1,
+            "default: show the colours"
+        );
     }
 }

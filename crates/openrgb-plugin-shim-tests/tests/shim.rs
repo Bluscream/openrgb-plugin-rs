@@ -17,7 +17,7 @@ unsafe extern "C" {
     ) -> c_int;
 }
 
-const SCENARIOS: [(c_int, &str); 4] = [
+const SCENARIOS: [(c_int, &str); 5] = [
     (0, "quit: the plugin drops its devices in unload"),
     (
         1,
@@ -25,6 +25,7 @@ const SCENARIOS: [(c_int, &str); 4] = [
     ),
     (2, "disabled while OpenRGB runs"),
     (3, "device removed while the plugin runs, then quit"),
+    (4, "modes: chosen in OpenRGB and by the plugin, then quit"),
 ];
 
 fn run(plugin: &CStr, scenario: c_int) -> Result<(), String> {

@@ -13,7 +13,7 @@
 extern "C" {
 #endif
 
-#define ORGB_RS_ABI_VERSION 3
+#define ORGB_RS_ABI_VERSION 4
 
 typedef struct OrgbHost
 {
@@ -69,6 +69,11 @@ typedef struct OrgbHost
     void     (*clipboard_set)(void* ctx, const char* text);
     // Modal file chooser, see openrgb_plugin::ui::FileDialog; NULL when cancelled.
     char*    (*file_dialog)(void* ctx, const char* json);
+
+    // --- ABI 4: modes of virtual devices (index 0 is "Direct", then DeviceSpec.modes) ---
+    uint32_t (*device_get_mode)(void* ctx, uint64_t device);
+    // Like choosing the mode in OpenRGB: orgb_rs_device_mode_changed follows, from another thread.
+    void     (*device_set_mode)(void* ctx, uint64_t device, uint32_t mode);
 } OrgbHost;
 
 // Implemented by the Rust plugin.
@@ -80,7 +85,7 @@ void     orgb_rs_load(void* plugin, const OrgbHost* host);    // host stays vali
 void     orgb_rs_unload(void* plugin);
 char*    orgb_rs_ui(void* plugin);                            // ui::Form JSON, or NULL for no tab
 void     orgb_rs_ui_event(void* plugin, const char* event_json);
-void     orgb_rs_device_changed(void* plugin, uint64_t rust_id);   // colours/mode changed, any thread
+void     orgb_rs_device_changed(void* plugin, uint64_t rust_id);   // colours changed, any thread
 
 // --- ABI 3 ---
 void     orgb_rs_controllers_changed(void* plugin);           // device list or a device changed
@@ -92,6 +97,9 @@ uint8_t* orgb_rs_sdk_command(void* plugin, uint32_t pkt_id, const uint8_t* data,
 void     orgb_rs_free_bytes(uint8_t* data, uint32_t size);
 char*    orgb_rs_tray_menu(void* plugin);                     // ui::TrayMenu JSON, or NULL
 void     orgb_rs_settings_changed(void* plugin);              // OpenRGB's settings were saved
+
+// --- ABI 4 ---
+void     orgb_rs_device_mode_changed(void* plugin, uint64_t rust_id);   // any thread
 
 #ifdef __cplusplus
 }

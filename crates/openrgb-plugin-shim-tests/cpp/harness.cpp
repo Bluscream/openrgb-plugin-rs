@@ -61,9 +61,18 @@ public:
         callbacks.erase(std::remove(callbacks.begin(), callbacks.end(), arg), callbacks.end());
     }
     void        ClearCallbacks() override { callbacks.clear(); }
+    unsigned int GetModeCount() override { return static_cast<unsigned int>(setup.modes.size()); }
+    int         GetActiveMode() override { return setup.active_mode; }
+    // The real one calls back from the device's thread; the shim must not depend on which.
+    void        SetActiveMode(int m) override
+    {
+        setup.active_mode = m;
+        setup.DeviceUpdateMode(setup.object_ptr);
+    }
 
-    std::string        name;
-    std::vector<void*> callbacks;
+    std::string         name;
+    RGBController_Setup setup{};
+    std::vector<void*>  callbacks;
     bool               registered = false;
     bool               deleted    = false;
 };
@@ -96,6 +105,7 @@ public:
     {
         const std::lock_guard lock(g_mutex);
         auto* c = new FakeController(setup->name);   // never freed, see the file comment
+        c->setup = *setup;
         created.push_back(c);
         return c;
     }
@@ -210,6 +220,47 @@ void report(char* out, size_t len, const std::string& text)
     }
 }
 
+
+// Modes of the first test device: "Direct" plus "Rainbow". Returns what is wrong, or "".
+std::string checkModes(QLibrary& lib, FakeApi* api)
+{
+    auto* const last_mode = reinterpret_cast<int (*)()>(lib.resolve("shim_test_last_mode"));
+    auto* const colors    = reinterpret_cast<int (*)()>(lib.resolve("shim_test_color_calls"));
+    auto* const set_mode  = reinterpret_cast<void (*)(uint32_t)>(lib.resolve("shim_test_set_mode"));
+    if(last_mode == nullptr || colors == nullptr || set_mode == nullptr)
+    {
+        return "mode test controls not exported";
+    }
+    FakeController* c = api->controllers().front();
+    if(c->GetModeCount() != 2 || c->setup.modes[0].name != "Direct" || c->setup.modes[1].name != "Rainbow")
+    {
+        return "wrong mode list";
+    }
+    c->SetActiveMode(1);
+    if(last_mode() != 1)
+    {
+        return "choosing a mode did not reach the plugin";
+    }
+    const int before = colors();
+    c->setup.DeviceUpdateLEDs(c->setup.object_ptr);
+    if(colors() != before)
+    {
+        return "colours were forwarded outside Direct mode";
+    }
+    set_mode(7);
+    if(c->GetActiveMode() != 1)
+    {
+        return "an unknown mode was not ignored";
+    }
+    set_mode(0);
+    if(c->GetActiveMode() != 0 || last_mode() != 0)
+    {
+        return "the plugin could not select Direct";
+    }
+    c->setup.DeviceUpdateLEDs(c->setup.object_ptr);
+    return colors() == before + 1 ? "" : "colours were not forwarded in Direct mode";
+}
+
 }
 
 // Scenarios (see tests/shim.rs):
@@ -297,6 +348,16 @@ extern "C" int shim_harness_run(const char* plugin_path, int scenario, size_t ex
         {
             report(out, out_len, "a device removed while the plugin runs was not deleted");
             return 1;
+        }
+    }
+
+    if(scenario == 4)
+    {
+        const std::string problem = checkModes(lib, api);
+        if(!problem.empty())
+        {
+            const std::lock_guard lock(g_mutex);
+            violation(problem);
         }
     }
 

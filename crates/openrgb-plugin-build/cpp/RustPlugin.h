@@ -79,6 +79,8 @@ public:
     void        deviceRemove(uint64_t device);
     uint32_t    deviceGetColors(uint64_t device, uint32_t* out, uint32_t capacity);
     void        deviceSetColors(uint64_t device, const uint32_t* colors, uint32_t count);
+    uint32_t    deviceGetMode(uint64_t device);
+    void        deviceSetMode(uint64_t device, uint32_t mode);
     void        uiUpdate(const char* json);
     std::string controllersJson();
     void        controllerSetColors(uint64_t id, const uint32_t* colors, uint32_t count);
@@ -98,6 +100,7 @@ public:
     char*       fileDialog(const char* json);
 
     void        deviceChanged(uint64_t rust_id);   // from OpenRGB's device callbacks
+    void        deviceModeChanged(uint64_t rust_id);
     void        controllersChanged();               // queued to the GUI thread
 
 private:

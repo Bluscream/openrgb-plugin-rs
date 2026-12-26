@@ -61,9 +61,11 @@ pub struct OrgbHost {
     open_url: extern "C" fn(*mut c_void, *const c_char),
     clipboard_set: extern "C" fn(*mut c_void, *const c_char),
     file_dialog: extern "C" fn(*mut c_void, *const c_char) -> *mut c_char,
+    device_get_mode: extern "C" fn(*mut c_void, u64) -> u32,
+    device_set_mode: extern "C" fn(*mut c_void, u64, u32),
 }
 
-const ABI_VERSION: u32 = 3;
+const ABI_VERSION: u32 = 4;
 const MAX_LEDS: usize = 4096;
 
 // SAFETY: the shim documents every host function as callable from any thread, and `ctx`
@@ -77,6 +79,16 @@ fn c_string(s: &str) -> CString {
 }
 
 impl Backend for OrgbHost {
+    fn device_mode(&self, device: u64) -> usize {
+        (self.device_get_mode)(self.ctx, device) as usize
+    }
+
+    fn device_set_mode(&self, device: u64, mode: usize) {
+        if let Ok(mode) = u32::try_from(mode) {
+            (self.device_set_mode)(self.ctx, device, mode);
+        }
+    }
+
     fn log(&self, level: LogLevel, message: &str) {
         (self.log)(self.ctx, level as u32, c_string(message).as_ptr());
     }
@@ -360,6 +372,17 @@ pub extern "C" fn orgb_rs_device_changed(plugin: *mut c_void, rust_id: u64) {
             host.device_changed(rust_id);
         });
     }
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn orgb_rs_device_mode_changed(plugin: *mut c_void, rust_id: u64) {
+    with_instance(plugin, (), |inst| {
+        if let Some(host) = inst.host.get() {
+            guarded(Some(inst), "DeviceHandler::on_mode", (), || {
+                host.device_mode_changed(rust_id);
+            });
+        }
+    });
 }
 
 /// Runs `f` with the plugin instance unless the pointer is null.

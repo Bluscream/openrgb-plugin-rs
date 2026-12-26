@@ -100,10 +100,10 @@ export_plugin!(Hello::default());
 crate-type = ["cdylib"]
 
 [dependencies]
-openrgb-plugin = { git = "https://github.com/Bluscream/openrgb-plugin-rs", tag = "v0.2.6" }
+openrgb-plugin = { git = "https://github.com/Bluscream/openrgb-plugin-rs", tag = "v0.3.0" }
 
 [build-dependencies]
-openrgb-plugin-build = { git = "https://github.com/Bluscream/openrgb-plugin-rs", tag = "v0.2.6" }
+openrgb-plugin-build = { git = "https://github.com/Bluscream/openrgb-plugin-rs", tag = "v0.3.0" }
 ```
 
 The tag is the [latest release](https://github.com/Bluscream/openrgb-plugin-rs/releases/latest);
