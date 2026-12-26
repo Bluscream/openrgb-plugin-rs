@@ -36,7 +36,7 @@ Plugins built with it: [openrgb-hass-plugin-rs](https://github.com/Bluscream/ope
 You write no C++, no `unsafe` and no Qt code. The settings tab is described in Rust
 (`ui::Form`) and drawn with Qt widgets by the shim.
 
-What a plugin can do (C ABI 3):
+What a plugin can do (C ABI 4):
 
 - **Devices**: add virtual devices; list every OpenRGB controller with its zones, segments,
   matrix maps, modes and LED names; write single LEDs, update, switch modes, read colours back;
