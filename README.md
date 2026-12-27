@@ -26,7 +26,8 @@ Plugins built with it: [openrgb-hass-plugin-rs](https://github.com/Bluscream/ope
 (ESPHome RGB lights over the native API), [openrgb-mass-plugin-rs](https://github.com/Bluscream/openrgb-mass-plugin-rs)
 (Music Assistant album-art colours), [openrgb-effects-plugin-rs](https://github.com/Bluscream/openrgb-effects-plugin-rs)
 (the OpenRGB Effects plugin rebuilt in Rust), [openrgb-kitchen-sink-plugin-rs](https://github.com/Bluscream/openrgb-kitchen-sink-plugin-rs)
-(every SDK feature); start your own from [openrgb-plugin-template-rs](https://github.com/Bluscream/openrgb-plugin-template-rs).
+(every SDK feature), [openrgb-artnet-plugin-rs](https://github.com/Bluscream/openrgb-artnet-plugin-rs)
+(DMX in and out over Art-Net and sACN); start your own from [openrgb-plugin-template-rs](https://github.com/Bluscream/openrgb-plugin-template-rs).
 - **`openrgb-plugin-build`**: called from your `build.rs`. Generates the plugin metadata, runs
   Qt's `moc` and compiles a small, fixed C++ shim into your plugin. The shim implements OpenRGB's
   plugin interface and forwards everything to Rust over a small C ABI (`cpp/openrgb_rs.h`),
