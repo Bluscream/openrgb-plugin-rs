@@ -9,7 +9,8 @@
 //! - add virtual devices to OpenRGB and hear about colour changes ([`Host::create_device`]),
 //! - store settings in OpenRGB's settings file ([`Host::settings`]),
 //! - log to OpenRGB's log ([`Host::log`]),
-//! - show a settings tab described declaratively ([`ui::Form`]).
+//! - show a settings tab described declaratively ([`ui::Form`]),
+//! - show desktop notifications ([`Host::notify`]).
 //!
 //! ```ignore
 //! use openrgb_plugin::{export_plugin, Host, LogLevel, Plugin, PluginInfo};

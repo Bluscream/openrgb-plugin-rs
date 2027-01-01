@@ -63,9 +63,10 @@ pub struct OrgbHost {
     file_dialog: extern "C" fn(*mut c_void, *const c_char) -> *mut c_char,
     device_get_mode: extern "C" fn(*mut c_void, u64) -> u32,
     device_set_mode: extern "C" fn(*mut c_void, u64, u32),
+    notify: extern "C" fn(*mut c_void, *const c_char) -> i32,
 }
 
-const ABI_VERSION: u32 = 4;
+const ABI_VERSION: u32 = 5;
 const MAX_LEDS: usize = 4096;
 
 // SAFETY: the shim documents every host function as callable from any thread, and `ctx`
@@ -216,6 +217,10 @@ impl Backend for OrgbHost {
         let raw = (self.file_dialog)(self.ctx, c_string(json).as_ptr());
         (!raw.is_null()).then(|| self.take_string(raw, ""))
     }
+
+    fn notify(&self, json: &str) -> bool {
+        (self.notify)(self.ctx, c_string(json).as_ptr()) != 0
+    }
 }
 
 impl OrgbHost {
@@ -320,6 +325,7 @@ pub extern "C" fn orgb_rs_load(plugin: *mut c_void, host: *const OrgbHost) {
         return;
     }
     let host = inst.host.get_or_init(|| Host::new(Box::new(host))).clone();
+    host.open_notifications();
     guarded(Some(inst), "load", (), || inst.plugin.load(host));
 }
 
@@ -330,6 +336,10 @@ pub extern "C" fn orgb_rs_unload(plugin: *mut c_void) {
     }
     // SAFETY: see module docs.
     let inst = unsafe { instance(plugin) };
+    // From here on notifications are refused, also from threads the plugin forgot to stop.
+    if let Some(host) = inst.host.get() {
+        host.close_notifications();
+    }
     guarded(Some(inst), "unload", (), || inst.plugin.unload());
 }
 

@@ -37,7 +37,7 @@ Plugins built with it: [openrgb-hass-plugin-rs](https://github.com/Bluscream/ope
 You write no C++, no `unsafe` and no Qt code. The settings tab is described in Rust
 (`ui::Form`) and drawn with Qt widgets by the shim.
 
-What a plugin can do (C ABI 4):
+What a plugin can do (C ABI 5):
 
 - **Devices**: add virtual devices; list every OpenRGB controller with its zones, segments,
   matrix maps, modes and LED names; write single LEDs, update, switch modes, read colours back;
@@ -49,7 +49,8 @@ What a plugin can do (C ABI 4):
   extra windows; file dialogs, clipboard, URLs; item ids double as UI Automation ids.
 - **OpenRGB integration**: plugin data in profiles (save / about-to-load / load hooks), SDK
   network commands, tray menu entries, settings keys and the config folder, settings-changed
-  notifications.
+  events.
+- **Desktop notifications**: `host.notify(…)`, see [below](#notifications).
 
 > [!NOTE]
 > This project was written largely by AI coding agents (Anthropic's Claude) under the maintainer's direction and review. It has automated tests, but expect rough edges; issues and reports are welcome.
@@ -101,10 +102,10 @@ export_plugin!(Hello::default());
 crate-type = ["cdylib"]
 
 [dependencies]
-openrgb-plugin = { git = "https://github.com/Bluscream/openrgb-plugin-rs", tag = "v0.3.0" }
+openrgb-plugin = { git = "https://github.com/Bluscream/openrgb-plugin-rs", tag = "v0.4.0" }
 
 [build-dependencies]
-openrgb-plugin-build = { git = "https://github.com/Bluscream/openrgb-plugin-rs", tag = "v0.3.0" }
+openrgb-plugin-build = { git = "https://github.com/Bluscream/openrgb-plugin-rs", tag = "v0.4.0" }
 ```
 
 The tag is the [latest release](https://github.com/Bluscream/openrgb-plugin-rs/releases/latest);
@@ -118,6 +119,32 @@ fn main() -> Result<(), openrgb_plugin_build::Error> {
 ```
 
 A complete plugin with a settings tab is in [`examples/hello-plugin`](examples/hello-plugin).
+
+## Notifications
+
+```rust
+use openrgb_plugin::Notification;
+
+let message = Notification::warning("My plugin", "The bridge is not reachable.");
+if let Err(why) = host.notify(&message) {
+    host.log(LogLevel::Info, format!("[My plugin] Not notified: {why}"));
+}
+```
+
+Optional: nothing is sent unless the plugin asks for it. `Notification::info`, `warning` and
+`error` choose the severity; an empty title becomes the plugin's name.
+
+- Any thread may call it, and it returns at once. `Ok` means the notification was queued, not that
+  the user saw it: the desktop may hide it ("do not disturb").
+- It uses the tray icon OpenRGB already has. Without a visible one it is not shown, and OpenRGB's
+  log says why.
+- At most three are sent at once, then one every 20 seconds per plugin. More are refused with
+  `NotifyError::TooMany` and one log line per series.
+- Refused while the plugin is unloaded or OpenRGB quits, also from threads that are still running.
+- Plain text; titles over 63 and texts over 255 UTF-16 units are shortened (the limits on Windows).
+- On Windows an info notification shows the plugin's icon from `PluginInfo::icon_png`. Clicks are
+  not reported, and the desktop names OpenRGB as the sender: say in the title which plugin it is.
+- Users turn them off in the desktop's notification settings, for OpenRGB as a whole.
 
 ## Building
 
@@ -148,7 +175,9 @@ Gate: `cargo fmt --all --check`, `cargo clippy --workspace --all-targets --all-f
   teardown orders, disabling a plugin while running and quitting, and reports any device page that
   outlives its controller (the 0.2.4 crash on quit) and a missing settings-tab widget (the crash
   at load for plugins without a form). The fakes of OpenRGB's interfaces are generated from
-  `vendor/openrgb` at build time.
+  `vendor/openrgb` at build time. Notifications go through a real `QSystemTrayIcon` to a fake
+  desktop tray that records them, which needs Qt's private headers (part of Qt's own and `aqt`
+  installs; distributions package them separately).
 - **End-to-end** (opt-in): the same plugin in a real OpenRGB, which must quit cleanly while the
   plugin has devices. It uses a temporary configuration, no hardware detection and its own SDK
   port, so a running OpenRGB is not affected; Unix only, needs a display (or `xvfb-run`):
@@ -162,6 +191,7 @@ Gate: `cargo fmt --all --check`, `cargo clippy --workspace --all-targets --all-f
 | Piece | Role |
 |---|---|
 | `cpp/RustPlugin.{h,cpp}` | The Qt plugin class OpenRGB loads; turns device descriptions into OpenRGB virtual devices (plugin API 5) and routes their colour callbacks to Rust |
+| `cpp/RustNotify.cpp` | Shows notifications through OpenRGB's tray icon |
 | `cpp/FormWidget.{h,cpp}` | Draws the settings tab from JSON, sends input back as JSON events |
 | `cpp/openrgb_rs.h` | The C ABI (version-checked at load) |
 | `openrgb-plugin/src/ffi.rs` | The only `unsafe` code of the library crates: implements that ABI, catches panics so a bug in a plugin cannot take OpenRGB down, and re-exports the Qt entry points (a Rust `cdylib` would otherwise hide them on Linux) |
@@ -175,8 +205,8 @@ clients do not see them; profiles and the Effects plugin do.
 Tested on Windows with OpenRGB 1.1+ (Qt 6.8.3, MSVC): plugin loads, settings persist, a virtual
 device appears, colour changes made in OpenRGB reach the Rust handler, and the tab updates from a
 background thread. Linux (OpenRGB 1.1 AppImage, Qt 6.8.2, GCC) is tested too: the plugins built
-with the SDK load, show their tabs and quit cleanly, and the shim tests pass. The shim tests are
-part of the CI gate for Windows as well, but have not been run on Windows yet.
+with the SDK load, show their tabs and quit cleanly. The shim tests pass on Windows; on Linux they
+passed up to 0.3.0. Notifications are new in 0.4.0 and not tried on Linux yet.
 
 ## Logos and trademarks
 

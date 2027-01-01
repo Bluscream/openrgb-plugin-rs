@@ -5,7 +5,7 @@
 // per-plugin metadata comes from the plugin.json that openrgb-plugin-build generates.
 //
 // RustPlugin.cpp: plugin interface, settings, virtual devices; RustHost.cpp: OpenRGB's devices,
-// windows, dialogs and the other ABI 3 host functions.
+// windows, dialogs and the other ABI 3 host functions; RustNotify.cpp: notifications.
 #pragma once
 
 #include "OpenRGBPluginInterface.h"
@@ -98,6 +98,7 @@ public:
     void        openUrl(const char* url);
     void        clipboardSet(const char* text);
     char*       fileDialog(const char* json);
+    bool        notify(const char* json);
 
     void        deviceChanged(uint64_t rust_id);   // from OpenRGB's device callbacks
     void        deviceModeChanged(uint64_t rust_id);
@@ -111,6 +112,7 @@ private:
     void                    watchControllers();
     void                    forgetControllers();
     void                    runOnGui(std::function<void()> fn, bool wait);
+    void                    showNotification(const std::string& title, const std::string& text, const std::string& severity);
     void                    retireDevice(std::unique_ptr<orgb_rs::HostDevice> dev);
 
     static void             controllerCallback(void* self, unsigned int reason, void* controller);
@@ -119,7 +121,10 @@ private:
     OrgbHost                                                           host_{};
     OpenRGBPluginAPIInterface*                                         api_  = nullptr;
     std::string                                                        settingsKey_;
+    std::string                                                        pluginName_;
     bool                                                               liveEvents_ = false;
+    /// Between Load() and Unload()
+    std::atomic<bool>                                                  loaded_     = false;
     std::mutex                                                         devicesMutex_;
     std::unordered_map<uint64_t, std::unique_ptr<orgb_rs::HostDevice>> devices_;
     /// Devices the Rust side dropped during Unload(); Unload() retires them on its own thread

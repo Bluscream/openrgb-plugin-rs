@@ -29,9 +29,28 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     let harness = manifest.join("cpp/harness.cpp");
     println!("cargo::rerun-if-changed={}", harness.display());
+    let tray = manifest.join("cpp/fake_tray.cpp");
+    println!("cargo::rerun-if-changed={}", tray.display());
+    println!(
+        "cargo::rerun-if-changed={}",
+        manifest.join("cpp/fake_tray.h").display()
+    );
     // OpenRGBPluginInterface.h includes widget headers.
     let modules = ["Core", "Gui", "Widgets"].map(String::from).to_vec();
     let qt = qt_build_utils::QtBuild::new(modules)?;
+    // fake_tray.cpp stands in for the desktop's tray, which needs Qt's private (QPA) headers.
+    let version = qt.version().to_string();
+    let private: Vec<PathBuf> = ["QtCore", "QtGui"]
+        .iter()
+        .flat_map(|module| {
+            let dirs = qt.include_paths();
+            dirs.into_iter()
+                .filter(move |dir| dir.ends_with(module))
+                .map(|dir| dir.join(&version))
+                .flat_map(move |dir| [dir.join(module), dir])
+                .collect::<Vec<_>>()
+        })
+        .collect();
     let mut cc = cc::Build::new();
     cc.cpp(true)
         .std("c++17")
@@ -39,7 +58,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         .include(&vendor)
         .include(vendor.join("RGBController"))
         .includes(qt.include_paths())
+        .includes(private)
+        .include(mkspec_dir()?)
         .file(&harness)
+        .file(&tray)
         .define("QT_NO_DEBUG", None)
         // The generated stubs ignore their parameters.
         .warnings(false);
@@ -54,6 +76,19 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     Ok(())
 }
 
+/// Qt's platform definitions (`qplatformdefs.h`), which its private headers include.
+fn mkspec_dir() -> Result<PathBuf, Box<dyn std::error::Error>> {
+    let qmake = std::env::var("QMAKE").unwrap_or_else(|_| "qmake".to_owned());
+    let query = |key: &str| -> Result<String, Box<dyn std::error::Error>> {
+        let out = std::process::Command::new(&qmake)
+            .args(["-query", key])
+            .output()?;
+        Ok(String::from_utf8(out.stdout)?.trim().to_owned())
+    };
+    Ok(Path::new(&query("QT_HOST_DATA")?)
+        .join("mkspecs")
+        .join(query("QMAKE_XSPEC")?))
+}
 /// A class deriving from `class_name` that overrides each of its pure virtual functions with a
 /// body doing nothing (returning a value-initialised result).
 fn stub_class(

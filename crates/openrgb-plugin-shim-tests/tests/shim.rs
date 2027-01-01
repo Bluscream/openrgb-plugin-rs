@@ -17,7 +17,7 @@ unsafe extern "C" {
     ) -> c_int;
 }
 
-const SCENARIOS: [(c_int, &str); 5] = [
+const SCENARIOS: [(c_int, &str); 10] = [
     (0, "quit: the plugin drops its devices in unload"),
     (
         1,
@@ -26,6 +26,11 @@ const SCENARIOS: [(c_int, &str); 5] = [
     (2, "disabled while OpenRGB runs"),
     (3, "device removed while the plugin runs, then quit"),
     (4, "modes: chosen in OpenRGB and by the plugin, then quit"),
+    (5, "notifications: no tray icon, hidden, unsupported"),
+    (6, "notifications: shown through OpenRGB's tray icon"),
+    (7, "notifications: a loop is limited"),
+    (8, "notifications: queued, then quit before they are shown"),
+    (9, "notifications: threads still sending during the unload"),
 ];
 
 fn run(plugin: &CStr, scenario: c_int) -> Result<(), String> {

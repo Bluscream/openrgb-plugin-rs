@@ -3,13 +3,15 @@
 use crate::color::Color;
 use crate::controller::Controller;
 use crate::device::{Device, DeviceHandler, DeviceSpec};
+use crate::notification::{Gate, Notification, NotifyError, Verdict};
 use crate::ui::{FileDialog, Image, Update, Window};
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Arc, Mutex, PoisonError, Weak};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError, Weak};
+use std::time::Instant;
 
 /// OpenRGB log levels.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -111,6 +113,11 @@ pub trait Backend: Send + Sync {
     fn file_dialog(&self, _json: &str) -> Option<String> {
         None
     }
+    /// Queues a desktop notification (JSON, see [`Notification`]) without blocking; `false`
+    /// when there is no graphical interface.
+    fn notify(&self, _json: &str) -> bool {
+        false
+    }
 }
 
 type Handlers = HashMap<u64, (u64, Weak<dyn DeviceHandler>)>;
@@ -120,6 +127,7 @@ struct Inner {
     // rust_id -> (host_id, handler). Weak: the Device owns the handler.
     handlers: Mutex<Handlers>,
     next_id: AtomicU64,
+    notifications: Mutex<Gate>,
 }
 
 /// Cheap to clone; share it with your threads.
@@ -143,6 +151,7 @@ impl Host {
                 backend,
                 handlers: Mutex::new(HashMap::new()),
                 next_id: AtomicU64::new(1),
+                notifications: Mutex::new(Gate::new()),
             }),
         }
     }
@@ -310,6 +319,81 @@ impl Host {
     pub fn pick_file(&self, dialog: &FileDialog) -> Option<PathBuf> {
         let json = serde_json::to_string(dialog).ok()?;
         self.inner.backend.file_dialog(&json).map(PathBuf::from)
+    }
+
+    /// Shows a desktop notification (Windows toast, Linux desktop notification) through the
+    /// tray icon OpenRGB already has. Any thread; returns at once.
+    ///
+    /// `Ok` means it was handed to the GUI thread, not that the user saw it: if OpenRGB has no
+    /// visible tray icon, that is written to OpenRGB's log, and the desktop may hide it ("do
+    /// not disturb").
+    ///
+    /// At most three are sent at once, then one every 20 seconds; more are dropped, with one
+    /// log line per series. Clicking a notification is not reported to the plugin.
+    ///
+    /// ```
+    /// # fn example(host: &openrgb_plugin_core::Host) {
+    /// use openrgb_plugin_core::{LogLevel, Notification};
+    ///
+    /// let message = Notification::warning("My plugin", "The bridge is not reachable.");
+    /// if let Err(why) = host.notify(&message) {
+    ///     host.log(LogLevel::Info, format!("[My plugin] Not notified: {why}"));
+    /// }
+    /// # }
+    /// ```
+    ///
+    /// # Errors
+    /// When it was not sent, see [`NotifyError`]. Often there is nothing to do about it:
+    /// `let _ = host.notify(…);`.
+    pub fn notify(&self, notification: &Notification) -> Result<(), NotifyError> {
+        let clean = notification.cleaned().ok_or(NotifyError::Empty)?;
+        let json = serde_json::to_string(&clean).map_err(|_| NotifyError::Unavailable)?;
+        let verdict = {
+            // Held during the call, so that close_notifications() waits for one in progress.
+            let mut gate = self.notifications();
+            let verdict = gate.check(Instant::now()).ok_or(NotifyError::Unloading)?;
+            if verdict == Verdict::Send && !self.inner.backend.notify(&json) {
+                return Err(NotifyError::Unavailable);
+            }
+            verdict
+        };
+        match verdict {
+            Verdict::Send => Ok(()),
+            Verdict::Drop { first } => {
+                if first {
+                    let what = if clean.title.is_empty() {
+                        &clean.text
+                    } else {
+                        &clean.title
+                    };
+                    self.log(
+                        LogLevel::Warning,
+                        format!("Too many notifications from a plugin, dropped \"{what}\""),
+                    );
+                }
+                Err(NotifyError::TooMany)
+            }
+        }
+    }
+
+    /// Allows notifications (again), with a fresh limit. Used by the C ABI glue when the plugin
+    /// is loaded; not meant for plugins.
+    #[doc(hidden)]
+    pub fn open_notifications(&self) {
+        *self.notifications() = Gate::new();
+    }
+
+    /// Refuses notifications from now on. When it returns, no call into OpenRGB is in progress.
+    #[doc(hidden)]
+    pub fn close_notifications(&self) {
+        self.notifications().close();
+    }
+
+    fn notifications(&self) -> MutexGuard<'_, Gate> {
+        self.inner
+            .notifications
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
     }
 
     /// Pushes a change to the settings tab or an open window (any thread).

@@ -16,6 +16,7 @@
 // OpenRGB on quit. Controllers are never really freed here (only marked deleted), so such a
 // bug shows up as a reported violation instead of memory corruption.
 #include "OpenRGBPluginInterface.h"
+#include "fake_tray.h"
 #include "stubs.h"
 
 #include <QApplication>
@@ -25,6 +26,8 @@
 #include <algorithm>
 #include <atomic>
 #include <chrono>
+#include <cstdarg>
+#include <cstdio>
 #include <cstring>
 #include <map>
 #include <mutex>
@@ -99,7 +102,23 @@ public:
         running = false;
     }
 
-    void LogEntry(const char*, int, unsigned int, const char*, ...) override {}
+    void LogEntry(const char*, int, unsigned int, const char* fmt, ...) override
+    {
+        char    line[1024];
+        va_list args;
+        va_start(args, fmt);
+        std::vsnprintf(line, sizeof line, fmt, args);
+        va_end(args);
+        const std::lock_guard lock(g_mutex);
+        log.emplace_back(line);
+    }
+    size_t logged(const std::string& text)
+    {
+        const std::lock_guard lock(g_mutex);
+        return static_cast<size_t>(std::count_if(log.begin(), log.end(), [&](const std::string& l) {
+            return l.find(text) != std::string::npos;
+        }));
+    }
 
     RGBControllerInterface* CreateVirtualRGBController(RGBController_Setup* setup) override
     {
@@ -185,6 +204,7 @@ private:
     }
 
     bool                                  running = true;
+    std::vector<std::string>              log;
     std::vector<FakeController*>          created;
     std::map<FakeController*, FakePage*>  pages;
     std::map<std::string, nlohmann::json> settings;
@@ -261,6 +281,80 @@ std::string checkModes(QLibrary& lib, FakeApi* api)
     return colors() == before + 1 ? "" : "colours were not forwarded in Direct mode";
 }
 
+using Notify = int (*)(int severity, const char* title, const char* text);
+enum NotifyResult { SENT = 0, TOO_MANY = 1, UNLOADING = 2, EMPTY = 4 };
+constexpr size_t BURST = 3;   // notification.rs
+
+// Scenarios 5 to 8 while the plugin runs. Returns what is wrong, or "".
+std::string checkNotifications(int scenario, Notify notify, FakeApi* api)
+{
+    FakeTray& tray = FakeTray::get();
+    if(scenario == 5)
+    {
+        tray.removeIcon();
+        if(notify(0, "a", "b") != SENT || !waitFor([&] { return api->logged("no tray icon") == 1; }, 1000))
+        {
+            return "a missing tray icon was not logged";
+        }
+        tray.addIcon(false);
+        if(notify(0, "a", "b") != SENT || !waitFor([&] { return api->logged("is hidden") == 1; }, 1000))
+        {
+            return "a hidden tray icon was not logged";
+        }
+        tray.addIcon(true);
+        tray.supported = false;
+        if(notify(0, "a", "b") != SENT || !waitFor([&] { return api->logged("does not show") == 1; }, 1000))
+        {
+            return "a desktop without notifications was not logged";
+        }
+        return tray.shown().empty() ? "" : "a notification was shown";
+    }
+
+    tray.addIcon(true);
+    if(scenario == 6)
+    {
+        if(notify(0, " ", "") != EMPTY)
+        {
+            return "an empty notification was not refused";
+        }
+        notify(0, "", "info <b>text</b> \xC3\xA4");
+        if(!tray.shown().empty())
+        {
+            return "shown before the caller returned to the event loop";
+        }
+        int result = -1;
+        std::thread([&] { result = notify(1, "Warning", "from a thread"); }).join();
+        notify(2, "Error", "x");
+        if(result != SENT || !waitFor([&] { return tray.shown().size() == 3; }, 1000))
+        {
+            return "expected 3 notifications, got " + std::to_string(tray.shown().size());
+        }
+#if defined(Q_OS_WIN) || defined(Q_OS_MACOS)
+        const std::string body = "info <b>text</b> \xC3\xA4";
+#else
+        const std::string body = "info &lt;b&gt;text&lt;/b&gt; \xC3\xA4";
+#endif
+        const std::vector<std::string> expected = {"1|Shim test|" + body, "2|Warning|from a thread", "3|Error|x"};
+        return tray.shown() == expected ? "" : "wrong title, text, order or severity: " + tray.shown()[0];
+    }
+    if(scenario == 7)
+    {
+        size_t sent = 0;
+        for(int i = 0; i < 1000; i++)
+        {
+            sent += notify(0, "loop", "x") == SENT ? 1 : 0;
+        }
+        settle();
+        if(sent != BURST || tray.shown().size() != BURST)
+        {
+            return std::to_string(tray.shown().size()) + " of 1000 notifications shown";
+        }
+        return api->logged("Too many notifications") == 1 ? "" : "the limit was not logged exactly once";
+    }
+    // 8: left in the queue for the unload.
+    return notify(0, "late", "x") == SENT ? "" : "not queued";
+}
+
 }
 
 // Scenarios (see tests/shim.rs):
@@ -268,6 +362,8 @@ std::string checkModes(QLibrary& lib, FakeApi* api)
 //   1 quit, the plugin keeps its devices; the shim must remove them
 //   2 disabled while OpenRGB runs (pages drop on unregistration)
 //   3 a device removed while the plugin runs, then quit
+//   4 modes
+//   5 to 9 notifications, with fake_tray.cpp as the desktop's tray
 // Returns 0 when the contract held, else 1 with a description in `out`.
 extern "C" int shim_harness_run(const char* plugin_path, int scenario, size_t expected_devices,
                                 char* out, size_t out_len)
@@ -296,7 +392,8 @@ extern "C" int shim_harness_run(const char* plugin_path, int scenario, size_t ex
     QLibrary lib(QString::fromUtf8(plugin_path));
     auto set_keep = reinterpret_cast<void (*)(bool)>(lib.resolve("shim_test_set_keep_devices"));
     auto drop_one = reinterpret_cast<bool (*)()>(lib.resolve("shim_test_drop_one_device"));
-    if(set_keep == nullptr || drop_one == nullptr)
+    auto notify   = reinterpret_cast<Notify>(lib.resolve("shim_test_notify"));
+    if(set_keep == nullptr || drop_one == nullptr || notify == nullptr)
     {
         report(out, out_len, "test controls not exported: " + lib.errorString().toStdString());
         return 1;
@@ -361,13 +458,54 @@ extern "C" int shim_harness_run(const char* plugin_path, int scenario, size_t ex
         }
     }
 
+    std::atomic<bool>        stop = false;
+    std::vector<std::thread> senders;
+    if(scenario >= 5 && scenario <= 8)
+    {
+        const std::string problem = checkNotifications(scenario, notify, api);
+        if(!problem.empty())
+        {
+            const std::lock_guard lock(g_mutex);
+            violation(problem);
+        }
+    }
+    if(scenario == 9)
+    {
+        FakeTray::get().addIcon(true);
+        for(int i = 0; i < 4; i++)
+        {
+            senders.emplace_back([&] {
+                while(!stop)
+                {
+                    notify(0, "thread", "x");
+                }
+            });
+        }
+        std::this_thread::sleep_for(std::chrono::milliseconds(20));
+    }
+
     const bool quitting = scenario != 2;
     if(quitting)
     {
         api->quit();
     }
     plugin->Unload();
+    if(scenario >= 5 && notify(0, "after", "x") != UNLOADING)
+    {
+        const std::lock_guard lock(g_mutex);
+        violation("a notification was accepted after the unload");
+    }
     settle();
+    stop = true;
+    for(std::thread& t : senders)
+    {
+        t.join();
+    }
+    if(scenario >= 8 && !FakeTray::get().shown().empty())
+    {
+        const std::lock_guard lock(g_mutex);
+        violation("a notification was shown after the unload");
+    }
     if(quitting)
     {
         api->destroyPages();   // the main window is destroyed after the plugins

@@ -186,6 +186,7 @@ RustPlugin::RustPlugin()
     host_.file_dialog           = [](void* c, const char* j) { return self(c)->fileDialog(j); };
     host_.device_get_mode       = [](void* c, uint64_t d) { return self(c)->deviceGetMode(d); };
     host_.device_set_mode       = [](void* c, uint64_t d, uint32_t m) { self(c)->deviceSetMode(d, m); };
+    host_.notify                = [](void* c, const char* j) { return self(c)->notify(j) ? 1 : 0; };
 }
 
 RustPlugin::~RustPlugin()
@@ -231,7 +232,9 @@ void RustPlugin::Load(OpenRGBPluginAPIInterface* plugin_api_ptr)
     api_                    = plugin_api_ptr;
     const nlohmann::json j  = infoJson();
     settingsKey_            = j.value("settings_key", std::string("RustPlugin"));
+    pluginName_             = j.value("name", std::string("Rust plugin"));
     liveEvents_             = j.value("live_events", false);
+    loaded_                 = true;
     orgb_rs_load(rust_, &host_);
     watchControllers();
 }
@@ -302,6 +305,7 @@ QMenu* RustPlugin::GetTrayMenu()
 
 void RustPlugin::Unload()
 {
+    loaded_ = false;
     forgetControllers();
     for(auto& [id, window] : windows_)
     {

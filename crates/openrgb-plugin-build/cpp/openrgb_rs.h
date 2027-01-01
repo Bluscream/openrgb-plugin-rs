@@ -13,7 +13,7 @@
 extern "C" {
 #endif
 
-#define ORGB_RS_ABI_VERSION 4
+#define ORGB_RS_ABI_VERSION 5
 
 typedef struct OrgbHost
 {
@@ -74,6 +74,12 @@ typedef struct OrgbHost
     uint32_t (*device_get_mode)(void* ctx, uint64_t device);
     // Like choosing the mode in OpenRGB: orgb_rs_device_mode_changed follows, from another thread.
     void     (*device_set_mode)(void* ctx, uint64_t device, uint32_t mode);
+
+    // --- ABI 5 ---
+    // Desktop notification, see openrgb_plugin::Notification. Returns 1 when queued for the GUI
+    // thread (why it could not be shown after all is logged), 0 when there is no GUI or the
+    // plugin is not loaded. Never blocks.
+    int32_t  (*notify)(void* ctx, const char* json);
 } OrgbHost;
 
 // Implemented by the Rust plugin.

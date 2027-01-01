@@ -6,8 +6,8 @@
 //! instead of dropping them, which exercises the shim's own clean-up of leftover devices.
 
 use openrgb_plugin::{
-    Color, Device, DeviceHandler, DeviceSpec, DeviceType, Host, LogLevel, Plugin, PluginInfo,
-    ZoneSpec, export_plugin,
+    Color, Device, DeviceHandler, DeviceSpec, DeviceType, Host, LogLevel, Notification,
+    NotifyError, Plugin, PluginInfo, Severity, ZoneSpec, export_plugin,
 };
 use std::sync::atomic::{AtomicBool, AtomicI32, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
@@ -21,6 +21,9 @@ static LIVE: Mutex<Vec<Device>> = Mutex::new(Vec::new());
 fn live() -> std::sync::MutexGuard<'static, Vec<Device>> {
     LIVE.lock().unwrap_or_else(PoisonError::into_inner)
 }
+
+/// Kept after unload on purpose, as a plugin that forgot to stop a thread would.
+static HOST: Mutex<Option<Host>> = Mutex::new(None);
 
 static LAST_MODE: AtomicI32 = AtomicI32::new(-1);
 static COLOR_CALLS: AtomicI32 = AtomicI32::new(0);
@@ -43,6 +46,7 @@ impl Plugin for ShimTest {
     }
 
     fn load(&self, host: Host) {
+        *HOST.lock().unwrap_or_else(PoisonError::into_inner) = Some(host.clone());
         let mut devices = live();
         for n in 0..DEVICES {
             let spec = DeviceSpec {
@@ -120,6 +124,41 @@ pub extern "C" fn shim_test_drop_one_device() -> bool {
 #[unsafe(no_mangle)]
 pub extern "C" fn shim_test_last_mode() -> i32 {
     LAST_MODE.load(Ordering::SeqCst)
+}
+
+/// Sends a notification; `severity` 0 info, 1 warning, 2 error. Returns 0 when it was sent, else
+/// 1 too many, 2 unloading, 3 unavailable, 4 empty, 5 never loaded.
+///
+/// # Safety
+/// `title` and `text` must be NUL-terminated strings.
+#[allow(unsafe_code)] // called by the harness with C strings
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn shim_test_notify(
+    severity: i32,
+    title: *const std::ffi::c_char,
+    text: *const std::ffi::c_char,
+) -> i32 {
+    // SAFETY: guaranteed by the caller.
+    let (title, text) = unsafe {
+        (
+            std::ffi::CStr::from_ptr(title).to_string_lossy(),
+            std::ffi::CStr::from_ptr(text).to_string_lossy(),
+        )
+    };
+    let severity = match severity {
+        2 => Severity::Error,
+        1 => Severity::Warning,
+        _ => Severity::Info,
+    };
+    let host = HOST.lock().unwrap_or_else(PoisonError::into_inner).clone();
+    match host.map(|h| h.notify(&Notification::new(severity, title, text))) {
+        Some(Ok(())) => 0,
+        Some(Err(NotifyError::TooMany)) => 1,
+        Some(Err(NotifyError::Unloading)) => 2,
+        Some(Err(NotifyError::Empty)) => 4,
+        Some(Err(_)) => 3,
+        None => 5,
+    }
 }
 
 /// How often the plugin was sent colours.

@@ -8,12 +8,14 @@ mod color;
 mod controller;
 mod device;
 mod host;
+mod notification;
 pub mod ui;
 
 pub use color::Color;
 pub use controller::{Controller, ControllerZone, MatrixMap, ZoneSegment, ZoneType};
 pub use device::{Device, DeviceHandler, DeviceSpec, DeviceType, Matrix, ZoneKind, ZoneSpec};
 pub use host::{Backend, Error, Host, LogLevel};
+pub use notification::{Notification, NotifyError, Severity};
 
 use serde::Serialize;
 
