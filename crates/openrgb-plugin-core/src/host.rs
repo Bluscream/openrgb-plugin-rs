@@ -118,6 +118,13 @@ pub trait Backend: Send + Sync {
     fn notify(&self, _json: &str) -> bool {
         false
     }
+    /// Reads a plugin library's metadata without loading it.
+    ///
+    /// # Errors
+    /// Why OpenRGB would refuse it.
+    fn check_plugin_file(&self, _path: &str) -> Result<(), String> {
+        Err("cannot be checked".to_owned())
+    }
     /// Settings keys of the loaded Rust plugins as a JSON array.
     fn plugins(&self) -> String {
         "[]".to_owned()
@@ -382,6 +389,16 @@ impl Host {
                 Err(NotifyError::TooMany)
             }
         }
+    }
+
+    /// Whether the library at `path` is an OpenRGB plugin that fits this OpenRGB (plugin
+    /// interface, API version, Qt version, processor). Reads the file without loading it.
+    ///
+    /// # Errors
+    /// Why it does not fit, as a phrase for the user.
+    pub fn check_plugin_file(&self, path: &std::path::Path) -> Result<(), String> {
+        let path = path.to_str().ok_or("its path is not valid Unicode")?;
+        self.inner.backend.check_plugin_file(path)
     }
 
     /// Settings keys ([`crate::PluginInfo::settings_key`]) of the Rust plugins that are loaded

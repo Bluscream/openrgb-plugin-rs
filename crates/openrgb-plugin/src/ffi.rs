@@ -66,6 +66,7 @@ pub struct OrgbHost {
     notify: extern "C" fn(*mut c_void, *const c_char) -> i32,
     plugins: extern "C" fn(*mut c_void) -> *mut c_char,
     send_message: extern "C" fn(*mut c_void, *const c_char, *const c_char, *const c_char) -> i32,
+    check_plugin_file: extern "C" fn(*mut c_void, *const c_char) -> *mut c_char,
 }
 
 const ABI_VERSION: u32 = 6;
@@ -222,6 +223,18 @@ impl Backend for OrgbHost {
 
     fn notify(&self, json: &str) -> bool {
         (self.notify)(self.ctx, c_string(json).as_ptr()) != 0
+    }
+
+    fn check_plugin_file(&self, path: &str) -> Result<(), String> {
+        let problem = self.take_string(
+            (self.check_plugin_file)(self.ctx, c_string(path).as_ptr()),
+            "cannot be checked",
+        );
+        if problem.is_empty() {
+            Ok(())
+        } else {
+            Err(problem)
+        }
     }
 
     fn plugins(&self) -> String {

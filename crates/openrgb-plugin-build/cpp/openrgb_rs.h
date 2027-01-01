@@ -85,6 +85,8 @@ typedef struct OrgbHost
     char*    (*plugins)(void* ctx);                          // JSON array of the loaded ones
     // Returns 1 when queued, 0 when `to` is not loaded. orgb_rs_message follows over there.
     int32_t  (*send_message)(void* ctx, const char* to, const char* topic, const char* json);
+    // Why OpenRGB would refuse this plugin library, "" if it fits. Does not load it.
+    char*    (*check_plugin_file)(void* ctx, const char* path);
 } OrgbHost;
 
 // Implemented by the Rust plugin.

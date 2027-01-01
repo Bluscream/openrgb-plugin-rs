@@ -207,6 +207,22 @@ pub extern "C" fn shim_test_send_message(to_self: bool) -> bool {
     host.is_some_and(|h| h.send_message(to, "tést", &test_message()))
 }
 
+/// Whether OpenRGB would accept the plugin library at `path`.
+///
+/// # Safety
+/// `path` must be a NUL-terminated string.
+#[allow(unsafe_code)] // called by the harness with a C string
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn shim_test_plugin_fits(path: *const std::ffi::c_char) -> bool {
+    // SAFETY: guaranteed by the caller.
+    let path = unsafe { std::ffi::CStr::from_ptr(path) }.to_string_lossy();
+    let host = HOST.lock().unwrap_or_else(PoisonError::into_inner).clone();
+    host.is_some_and(|h| {
+        h.check_plugin_file(std::path::Path::new(path.as_ref()))
+            .is_ok()
+    })
+}
+
 /// Resets the counters behind it and returns messages received * 100 + changes of the plugin list.
 #[allow(unsafe_code)] // only the symbol name, looked up by the harness; no unsafe code runs
 #[unsafe(no_mangle)]

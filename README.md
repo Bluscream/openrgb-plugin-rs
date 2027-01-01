@@ -33,6 +33,7 @@ Plugins built with it: [openrgb-hass-plugin-rs](https://github.com/Bluscream/ope
   plugin interface and forwards everything to Rust over a small C ABI (`cpp/openrgb_rs.h`),
   with structured data as JSON.
 - **`openrgb-plugin-core`**: the API without the C glue, so it can be unit-tested.
+- **`openrgb-plugin-install`** (optional): offers the user to install a sister plugin.
 
 You write no C++, no `unsafe` and no Qt code. The settings tab is described in Rust
 (`ui::Form`) and drawn with Qt widgets by the shim.
@@ -161,6 +162,28 @@ if host.plugins().iter().any(|key| key == "HassPlugin") {
 The other side implements `Plugin::on_message(from, topic, data)`. `Plugin::on_plugins_changed` tells
 when one is loaded or unloaded. Both plugins need SDK 0.5 or later; they may use different versions.
 Check what you receive, as the sender may be older or newer.
+
+## Installing a sister plugin
+
+If your plugin works together with another one of ours, the optional crate `openrgb-plugin-install`
+can offer to install it. Plugins that don't use the crate don't carry its download code.
+
+- `state(host, KnownPlugin::HomeAssistant)` tells whether it is running, disabled, installed but not
+  reachable, or missing.
+- `Prompt::open` asks the user: install automatically, open the release page, or no.
+- `install(host, consent)` needs the `Consent` that only the click on "Install automatically" gives.
+
+What it does and does not do:
+
+- Only the plugins listed in `KnownPlugin`, only from their GitHub release pages, only over https.
+- The download has to match the release's `SHA256SUMS`. They come from the same page, so this catches
+  broken downloads, not someone who can publish releases there.
+- The library's metadata is read without loading it: it has to be an OpenRGB plugin for this
+  OpenRGB's plugin API and Qt version.
+- It never replaces a file, so it does not update plugins. OpenRGB has to be restarted afterwards.
+- Windows x64 only, as there are no other builds; elsewhere it says so and the release page is left.
+
+See the crate's documentation for a complete example.
 
 ## Building
 

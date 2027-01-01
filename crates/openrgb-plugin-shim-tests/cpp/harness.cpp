@@ -21,6 +21,7 @@
 
 #include <QApplication>
 #include <QLibrary>
+#include <QLibraryInfo>
 #include <QPluginLoader>
 #include <QPointer>
 
@@ -471,6 +472,21 @@ extern "C" int shim_harness_run(const char* plugin_path, int scenario, size_t ex
         const auto        send    = reinterpret_cast<bool (*)(bool)>(lib.resolve("shim_test_send_message"));
         const auto        take    = reinterpret_cast<int (*)()>(lib.resolve("shim_test_take_messages"));
         const std::string problem = [&]() -> std::string {
+            const auto fits = reinterpret_cast<bool (*)(const char*)>(lib.resolve("shim_test_plugin_fits"));
+            if(!fits(plugin_path))
+            {
+                return "the plugin's own library was refused";
+            }
+            const QByteArray qt = QLibraryInfo::path(QLibraryInfo::PluginsPath).toUtf8();
+#ifdef Q_OS_WIN
+            const QByteArray other = qt + "/platforms/qoffscreen.dll";
+#else
+            const QByteArray other = qt + "/platforms/libqoffscreen.so";
+#endif
+            if(fits(other.constData()) || fits("does-not-exist.dll"))
+            {
+                return "a library that is no OpenRGB plugin was accepted";
+            }
             settle();
             if(take() % 100 != 1)
             {

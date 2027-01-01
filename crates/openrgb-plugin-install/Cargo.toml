@@ -1,0 +1,23 @@
+[package]
+name = "openrgb-plugin-install"
+description = "Lets an OpenRGB plugin offer to install one of its sister plugins"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+openrgb-plugin-core.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+sha2 = "0.11"
+zip = { version = "9", default-features = false, features = ["deflate"] }
+
+# There are only Windows builds to install, so elsewhere nothing is downloaded. Windows' own TLS
+# and certificates.
+[target.'cfg(windows)'.dependencies]
+ureq = { version = "3.6", default-features = false, features = ["native-tls-no-default"] }
+
+[lints]
+workspace = true

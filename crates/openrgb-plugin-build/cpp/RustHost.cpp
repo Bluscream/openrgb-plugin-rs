@@ -8,10 +8,14 @@
 #include <QApplication>
 #include <QClipboard>
 #include <QDesktopServices>
+#include <QLibraryInfo>
 #include <QFileDialog>
+#include <QJsonObject>
+#include <QPluginLoader>
 #include <QThread>
 #include <QUrl>
 #include <QVBoxLayout>
+#include <QVersionNumber>
 
 #include <algorithm>
 
@@ -304,6 +308,34 @@ std::string RustPlugin::settingsKey(const char* key)
     }
     const nlohmann::json s = api_->GetSettings(key);
     return s.is_null() ? "{}" : s.dump();
+}
+
+// Any thread. QPluginLoader::metaData() parses the file; only load() or instance() would run it.
+std::string RustPlugin::checkPluginFile(const char* path)
+{
+    const QPluginLoader loader(QString::fromUtf8(path ? path : ""));
+    const QJsonObject   meta = loader.metaData();
+    if(meta.isEmpty())
+    {
+        const std::string why = loader.errorString().toStdString();
+        return why.empty() ? "not a Qt plugin" : why;
+    }
+    if(meta.value("IID").toString() != QLatin1String(OpenRGBPluginInterface_IID))
+    {
+        return "not an OpenRGB plugin";
+    }
+    const int api = meta.value("MetaData").toObject().value("OpenRGBPluginAPIVersion").toInt(-1);
+    if(api != OPENRGB_PLUGIN_API_VERSION)
+    {
+        return "it is for plugin API " + std::to_string(api) + ", OpenRGB has " + std::to_string(OPENRGB_PLUGIN_API_VERSION);
+    }
+    const int built   = meta.value("version").toInt(-1);   // QT_VERSION_CHECK(major, minor, 0)
+    const int running = QT_VERSION_CHECK(QLibraryInfo::version().majorVersion(), QLibraryInfo::version().minorVersion(), 0);
+    if(built < 0 || (built >> 16) != (running >> 16) || built > running)
+    {
+        return "it is for another Qt version";
+    }
+    return meta.value("debug").toBool() ? "it is a debug build" : "";
 }
 
 std::string RustPlugin::profileList()
