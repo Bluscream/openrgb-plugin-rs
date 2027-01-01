@@ -20,12 +20,13 @@ use std::process::Command;
 /// The OpenRGB plugin API version the vendored headers implement (OpenRGB 1.1).
 pub const OPENRGB_PLUGIN_API_VERSION: u32 = 5;
 
-const SHIM_FILES: [&str; 11] = [
+const SHIM_FILES: [&str; 12] = [
     "openrgb_rs.h",
     "RustPlugin.h",
     "RustPlugin.cpp",
     "RustHost.cpp",
     "RustNotify.cpp",
+    "RustMessages.cpp",
     "FormWidget.h",
     "FormWidget.cpp",
     "FormInputs.cpp",

@@ -117,6 +117,14 @@ pub trait Plugin: Send + Sync + 'static {
         None
     }
 
+    /// Another Rust plugin was loaded or unloaded, see [`Host::plugins`]. Called on the GUI
+    /// thread, also once after this plugin was loaded.
+    fn on_plugins_changed(&self) {}
+
+    /// A message from another Rust plugin ([`Host::send_message`]); `from` is its settings key.
+    /// Called on the GUI thread. Check `data`: the other plugin may be another version.
+    fn on_message(&self, _from: &str, _topic: &str, _data: serde_json::Value) {}
+
     /// OpenRGB saved its settings (e.g. the language changed).
     fn on_settings_changed(&self) {}
 }

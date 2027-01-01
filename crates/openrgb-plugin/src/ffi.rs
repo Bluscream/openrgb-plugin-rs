@@ -64,9 +64,11 @@ pub struct OrgbHost {
     device_get_mode: extern "C" fn(*mut c_void, u64) -> u32,
     device_set_mode: extern "C" fn(*mut c_void, u64, u32),
     notify: extern "C" fn(*mut c_void, *const c_char) -> i32,
+    plugins: extern "C" fn(*mut c_void) -> *mut c_char,
+    send_message: extern "C" fn(*mut c_void, *const c_char, *const c_char, *const c_char) -> i32,
 }
 
-const ABI_VERSION: u32 = 5;
+const ABI_VERSION: u32 = 6;
 const MAX_LEDS: usize = 4096;
 
 // SAFETY: the shim documents every host function as callable from any thread, and `ctx`
@@ -220,6 +222,15 @@ impl Backend for OrgbHost {
 
     fn notify(&self, json: &str) -> bool {
         (self.notify)(self.ctx, c_string(json).as_ptr()) != 0
+    }
+
+    fn plugins(&self) -> String {
+        self.take_string((self.plugins)(self.ctx), "[]")
+    }
+
+    fn send_message(&self, to: &str, topic: &str, json: &str) -> bool {
+        let (to, topic, json) = (c_string(to), c_string(topic), c_string(json));
+        (self.send_message)(self.ctx, to.as_ptr(), topic.as_ptr(), json.as_ptr()) != 0
     }
 }
 
@@ -502,6 +513,34 @@ pub extern "C" fn orgb_rs_settings_changed(plugin: *mut c_void) {
     with_instance(plugin, (), |inst| {
         guarded(Some(inst), "on_settings_changed", (), || {
             inst.plugin.on_settings_changed();
+        });
+    });
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn orgb_rs_plugins_changed(plugin: *mut c_void) {
+    with_instance(plugin, (), |inst| {
+        guarded(Some(inst), "on_plugins_changed", (), || {
+            inst.plugin.on_plugins_changed();
+        });
+    });
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn orgb_rs_message(
+    plugin: *mut c_void,
+    from: *const c_char,
+    topic: *const c_char,
+    json: *const c_char,
+) {
+    // SAFETY: the shim passes valid strings or null (module docs).
+    let (from, topic, json) = unsafe { (str_arg(from), str_arg(topic), str_arg(json)) };
+    let Ok(data) = serde_json::from_str(&json) else {
+        return;
+    };
+    with_instance(plugin, (), |inst| {
+        guarded(Some(inst), "on_message", (), || {
+            inst.plugin.on_message(&from, &topic, data);
         });
     });
 }

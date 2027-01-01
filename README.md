@@ -37,7 +37,7 @@ Plugins built with it: [openrgb-hass-plugin-rs](https://github.com/Bluscream/ope
 You write no C++, no `unsafe` and no Qt code. The settings tab is described in Rust
 (`ui::Form`) and drawn with Qt widgets by the shim.
 
-What a plugin can do (C ABI 5):
+What a plugin can do (C ABI 6):
 
 - **Devices**: add virtual devices; list every OpenRGB controller with its zones, segments,
   matrix maps, modes and LED names; write single LEDs, update, switch modes, read colours back;
@@ -102,10 +102,10 @@ export_plugin!(Hello::default());
 crate-type = ["cdylib"]
 
 [dependencies]
-openrgb-plugin = { git = "https://github.com/Bluscream/openrgb-plugin-rs", tag = "v0.4.0" }
+openrgb-plugin = { git = "https://github.com/Bluscream/openrgb-plugin-rs", tag = "v0.5.0" }
 
 [build-dependencies]
-openrgb-plugin-build = { git = "https://github.com/Bluscream/openrgb-plugin-rs", tag = "v0.4.0" }
+openrgb-plugin-build = { git = "https://github.com/Bluscream/openrgb-plugin-rs", tag = "v0.5.0" }
 ```
 
 The tag is the [latest release](https://github.com/Bluscream/openrgb-plugin-rs/releases/latest);
@@ -147,6 +147,20 @@ Optional: nothing is sent unless the plugin asks for it. `Notification::info`, `
 - On Linux the tray icon also asks for attention for 10 seconds, info notifications have low
   urgency, and trays without markup support show `<`, `>` and `&` in the text as HTML entities.
 - Users turn them off in the desktop's notification settings, for OpenRGB as a whole.
+
+## Messages between plugins
+
+Rust plugins in the same OpenRGB can talk to each other. They are named by their settings key:
+
+```rust
+if host.plugins().iter().any(|key| key == "HassPlugin") {
+    let _ = host.send_message("HassPlugin", "battery", &serde_json::json!({"level": 42}));
+}
+```
+
+The other side implements `Plugin::on_message(from, topic, data)`. `Plugin::on_plugins_changed` tells
+when one is loaded or unloaded. Both plugins need SDK 0.5 or later; they may use different versions.
+Check what you receive, as the sender may be older or newer.
 
 ## Building
 
@@ -193,6 +207,7 @@ Gate: `cargo fmt --all --check`, `cargo clippy --workspace --all-targets --all-f
 | Piece | Role |
 |---|---|
 | `cpp/RustPlugin.{h,cpp}` | The Qt plugin class OpenRGB loads; turns device descriptions into OpenRGB virtual devices (plugin API 5) and routes their colour callbacks to Rust |
+| `cpp/RustMessages.cpp` | Lets Rust plugins find and call each other through Qt |
 | `cpp/RustNotify.cpp` | Shows notifications through OpenRGB's tray icon |
 | `cpp/FormWidget.{h,cpp}` | Draws the settings tab from JSON, sends input back as JSON events |
 | `cpp/openrgb_rs.h` | The C ABI (version-checked at load) |

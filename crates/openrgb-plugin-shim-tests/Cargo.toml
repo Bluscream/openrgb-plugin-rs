@@ -25,6 +25,7 @@ harness = false
 name = "openrgb_quit"
 
 [dependencies]
+serde_json.workspace = true
 openrgb-plugin.workspace = true
 
 [build-dependencies]

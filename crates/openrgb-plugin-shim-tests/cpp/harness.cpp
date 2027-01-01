@@ -370,6 +370,7 @@ std::string checkNotifications(int scenario, Notify notify, FakeApi* api)
 //   3 a device removed while the plugin runs, then quit
 //   4 modes
 //   5 to 10 notifications, with fake_tray.cpp as the desktop's tray
+//   11 messages between plugins (the plugin writes to itself)
 // Returns 0 when the contract held, else 1 with a description in `out`.
 extern "C" int shim_harness_run(const char* plugin_path, int scenario, size_t expected_devices,
                                 char* out, size_t out_len)
@@ -465,6 +466,36 @@ extern "C" int shim_harness_run(const char* plugin_path, int scenario, size_t ex
         }
     }
 
+    if(scenario == 11)
+    {
+        const auto        send    = reinterpret_cast<bool (*)(bool)>(lib.resolve("shim_test_send_message"));
+        const auto        take    = reinterpret_cast<int (*)()>(lib.resolve("shim_test_take_messages"));
+        const std::string problem = [&]() -> std::string {
+            settle();
+            if(take() % 100 != 1)
+            {
+                return "the plugin was not told once that it is listed";
+            }
+            if(send(false))
+            {
+                return "a message to a plugin that is not loaded was accepted";
+            }
+            bool sent = false;
+            std::thread([&] { sent = send(true); }).join();
+            settle();
+            if(!sent || take() != 100)
+            {
+                return "the message did not arrive once and unchanged";
+            }
+            return send(true) ? "" : "the message for the unload was not queued";
+        }();
+        if(!problem.empty())
+        {
+            const std::lock_guard lock(g_mutex);
+            violation(problem);
+        }
+    }
+
     std::atomic<bool>        stop = false;
     std::atomic<size_t>      sent = 0;
     std::vector<std::thread> senders;
@@ -512,6 +543,17 @@ extern "C" int shim_harness_run(const char* plugin_path, int scenario, size_t ex
     {
         const std::lock_guard lock(g_mutex);
         violation("a notification was accepted after the unload");
+    }
+    if(scenario == 11)
+    {
+        settle();
+        const auto take = reinterpret_cast<int (*)()>(lib.resolve("shim_test_take_messages"));
+        const auto send = reinterpret_cast<bool (*)(bool)>(lib.resolve("shim_test_send_message"));
+        if(take() != 0 || send(true) || !qApp->property("openrgb_rs_plugins").toMap().isEmpty())
+        {
+            const std::lock_guard lock(g_mutex);
+            violation("the plugin is still reachable after the unload");
+        }
     }
     if(scenario == 10)
     {

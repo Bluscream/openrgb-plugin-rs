@@ -17,7 +17,7 @@ unsafe extern "C" {
     ) -> c_int;
 }
 
-const SCENARIOS: [(c_int, &str); 11] = [
+const SCENARIOS: [(c_int, &str); 12] = [
     (0, "quit: the plugin drops its devices in unload"),
     (
         1,
@@ -31,6 +31,10 @@ const SCENARIOS: [(c_int, &str); 11] = [
     (7, "notifications: a loop is limited"),
     (8, "notifications: queued, then quit before they are shown"),
     (9, "notifications: threads still sending during the unload"),
+    (
+        11,
+        "messages between plugins, one still queued at the unload",
+    ),
     // Last: it unloads the plugin's library.
     (
         10,

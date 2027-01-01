@@ -118,6 +118,14 @@ pub trait Backend: Send + Sync {
     fn notify(&self, _json: &str) -> bool {
         false
     }
+    /// Settings keys of the loaded Rust plugins as a JSON array.
+    fn plugins(&self) -> String {
+        "[]".to_owned()
+    }
+    /// Queues a message for another plugin; `false` when it is not loaded.
+    fn send_message(&self, _to: &str, _topic: &str, _json: &str) -> bool {
+        false
+    }
 }
 
 type Handlers = HashMap<u64, (u64, Weak<dyn DeviceHandler>)>;
@@ -374,6 +382,27 @@ impl Host {
                 Err(NotifyError::TooMany)
             }
         }
+    }
+
+    /// Settings keys ([`crate::PluginInfo::settings_key`]) of the Rust plugins that are loaded
+    /// and enabled now, this one included. Plugins built with an SDK older than 0.5 are missing.
+    ///
+    /// Empty during [`crate::Plugin::load`]; [`crate::Plugin::on_plugins_changed`] follows.
+    #[must_use]
+    pub fn plugins(&self) -> Vec<String> {
+        serde_json::from_str(&self.inner.backend.plugins()).unwrap_or_default()
+    }
+
+    /// Sends `data` to another Rust plugin, whose [`crate::Plugin::on_message`] gets it on the
+    /// GUI thread. Any thread; returns at once, `false` when that plugin is not loaded.
+    ///
+    /// `true` does not mean that the other plugin knows the topic. If that matters, have it
+    /// answer with a message of its own.
+    #[must_use]
+    pub fn send_message(&self, to: &str, topic: &str, data: &serde_json::Value) -> bool {
+        self.inner
+            .backend
+            .send_message(to, topic, &data.to_string())
     }
 
     /// Allows notifications (again), with a fresh limit; `plugin` names it in the log. Used by the C ABI glue when the plugin

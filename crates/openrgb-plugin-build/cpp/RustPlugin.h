@@ -5,7 +5,8 @@
 // per-plugin metadata comes from the plugin.json that openrgb-plugin-build generates.
 //
 // RustPlugin.cpp: plugin interface, settings, virtual devices; RustHost.cpp: OpenRGB's devices,
-// windows, dialogs and the other ABI 3 host functions; RustNotify.cpp: notifications.
+// windows, dialogs and the other ABI 3 host functions; RustNotify.cpp: notifications;
+// RustMessages.cpp: messages between plugins.
 #pragma once
 
 #include "OpenRGBPluginInterface.h"
@@ -16,6 +17,7 @@
 #include <QObject>
 #include <QPointer>
 #include <QScrollArea>
+#include <QStringList>
 
 #include <atomic>
 #include <cstdint>
@@ -99,12 +101,21 @@ public:
     void        clipboardSet(const char* text);
     char*       fileDialog(const char* json);
     bool        notify(const char* json);
+    std::string pluginsJson();
+    bool        sendMessage(const char* to, const char* topic, const char* json);
 
     void        deviceChanged(uint64_t rust_id);   // from OpenRGB's device callbacks
     void        deviceModeChanged(uint64_t rust_id);
     void        controllersChanged();               // queued to the GUI thread
 
+public slots:
+    // Called by other plugins by name (RustMessages.cpp): part of the contract between SDK
+    // versions, do not rename or change the parameters. GUI thread.
+    void orgbRsPluginsChanged(const QStringList& keys);
+    void orgbRsMessage(const QString& from, const QString& topic, const QByteArray& json);
+
 private:
+    void                    announce(bool present);
     RGBControllerInterface* controllerFor(uint64_t device);
     RGBControllerInterface* liveController(uint64_t id);
     nlohmann::json          infoJson();
@@ -122,6 +133,9 @@ private:
     OpenRGBPluginAPIInterface*                                         api_  = nullptr;
     std::string                                                        settingsKey_;
     std::string                                                        pluginName_;
+    std::mutex                                                         pluginsMutex_;
+    /// Settings keys of the loaded Rust plugins, this one included
+    std::vector<std::string>                                           plugins_;
     bool                                                               liveEvents_ = false;
     /// Between Load() and Unload()
     std::atomic<bool>                                                  loaded_     = false;

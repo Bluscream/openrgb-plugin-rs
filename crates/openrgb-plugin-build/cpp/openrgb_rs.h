@@ -13,7 +13,7 @@
 extern "C" {
 #endif
 
-#define ORGB_RS_ABI_VERSION 5
+#define ORGB_RS_ABI_VERSION 6
 
 typedef struct OrgbHost
 {
@@ -80,6 +80,11 @@ typedef struct OrgbHost
     // thread (why it could not be shown after all is logged), 0 when there is no GUI or the
     // plugin is not loaded. Never blocks.
     int32_t  (*notify)(void* ctx, const char* json);
+
+    // --- ABI 6: other Rust plugins, named by their settings key ---
+    char*    (*plugins)(void* ctx);                          // JSON array of the loaded ones
+    // Returns 1 when queued, 0 when `to` is not loaded. orgb_rs_message follows over there.
+    int32_t  (*send_message)(void* ctx, const char* to, const char* topic, const char* json);
 } OrgbHost;
 
 // Implemented by the Rust plugin.
@@ -106,6 +111,10 @@ void     orgb_rs_settings_changed(void* plugin);              // OpenRGB's setti
 
 // --- ABI 4 ---
 void     orgb_rs_device_mode_changed(void* plugin, uint64_t rust_id);   // any thread
+
+// --- ABI 6, GUI thread ---
+void     orgb_rs_plugins_changed(void* plugin);               // a Rust plugin was loaded or unloaded
+void     orgb_rs_message(void* plugin, const char* from, const char* topic, const char* json);
 
 #ifdef __cplusplus
 }

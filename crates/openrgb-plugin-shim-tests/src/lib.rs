@@ -25,6 +25,11 @@ fn live() -> std::sync::MutexGuard<'static, Vec<Device>> {
 /// Kept after unload on purpose, as a plugin that forgot to stop a thread would.
 static HOST: Mutex<Option<Host>> = Mutex::new(None);
 
+/// How often the plugin heard that the loaded plugins changed while itself was listed.
+static PLUGIN_CHANGES: AtomicI32 = AtomicI32::new(0);
+/// Messages that arrived as sent.
+static MESSAGES: AtomicI32 = AtomicI32::new(0);
+
 static LAST_MODE: AtomicI32 = AtomicI32::new(-1);
 static COLOR_CALLS: AtomicI32 = AtomicI32::new(0);
 
@@ -38,16 +43,24 @@ impl DeviceHandler for Record {
     }
 }
 
+const KEY: &str = "ShimTestPlugin";
+
+fn test_message() -> serde_json::Value {
+    serde_json::json!({"level": 42, "name": "Mäuse \"1\""})
+}
+
 struct ShimTest;
 
 impl Plugin for ShimTest {
     fn info(&self) -> PluginInfo {
-        let mut info = PluginInfo::new("ShimTestPlugin", "Shim test");
+        let mut info = PluginInfo::new(KEY, "Shim test");
         info.icon_png = include_bytes!("../../../docs/icon.png").to_vec();
         info
     }
 
     fn load(&self, host: Host) {
+        MESSAGES.store(0, Ordering::SeqCst);
+        PLUGIN_CHANGES.store(0, Ordering::SeqCst);
         *HOST.lock().unwrap_or_else(PoisonError::into_inner) = Some(host.clone());
         let mut devices = live();
         for n in 0..DEVICES {
@@ -63,6 +76,19 @@ impl Plugin for ShimTest {
                 Ok(device) => devices.push(device),
                 Err(e) => host.log(LogLevel::Error, format!("[Shim test] {e}")),
             }
+        }
+    }
+
+    fn on_plugins_changed(&self) {
+        let host = HOST.lock().unwrap_or_else(PoisonError::into_inner).clone();
+        if host.is_some_and(|h| h.plugins().iter().any(|p| p == KEY)) {
+            PLUGIN_CHANGES.fetch_add(1, Ordering::SeqCst);
+        }
+    }
+
+    fn on_message(&self, from: &str, topic: &str, data: serde_json::Value) {
+        if from == KEY && topic == "tést" && data == test_message() {
+            MESSAGES.fetch_add(1, Ordering::SeqCst);
         }
     }
 
@@ -170,6 +196,22 @@ pub extern "C" fn shim_test_refill_notifications() {
     if let Some(host) = &*HOST.lock().unwrap_or_else(PoisonError::into_inner) {
         host.refill_notifications();
     }
+}
+
+/// Sends a message to this plugin itself, or to one that is not loaded.
+#[allow(unsafe_code)] // only the symbol name, looked up by the harness; no unsafe code runs
+#[unsafe(no_mangle)]
+pub extern "C" fn shim_test_send_message(to_self: bool) -> bool {
+    let host = HOST.lock().unwrap_or_else(PoisonError::into_inner).clone();
+    let to = if to_self { KEY } else { "NotLoaded" };
+    host.is_some_and(|h| h.send_message(to, "tést", &test_message()))
+}
+
+/// Resets the counters behind it and returns messages received * 100 + changes of the plugin list.
+#[allow(unsafe_code)] // only the symbol name, looked up by the harness; no unsafe code runs
+#[unsafe(no_mangle)]
+pub extern "C" fn shim_test_take_messages() -> i32 {
+    MESSAGES.swap(0, Ordering::SeqCst) * 100 + PLUGIN_CHANGES.swap(0, Ordering::SeqCst)
 }
 
 /// How often the plugin was sent colours.
