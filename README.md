@@ -144,6 +144,8 @@ Optional: nothing is sent unless the plugin asks for it. `Notification::info`, `
 - Plain text; titles over 63 and texts over 255 UTF-16 units are shortened (the limits on Windows).
 - On Windows an info notification shows the plugin's icon from `PluginInfo::icon_png`. Clicks are
   not reported, and the desktop names OpenRGB as the sender: say in the title which plugin it is.
+- On Linux the tray icon also asks for attention for 10 seconds, info notifications have low
+  urgency, and trays without markup support show `<`, `>` and `&` in the text as HTML entities.
 - Users turn them off in the desktop's notification settings, for OpenRGB as a whole.
 
 ## Building

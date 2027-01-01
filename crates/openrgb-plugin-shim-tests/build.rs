@@ -78,7 +78,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
 /// Qt's platform definitions (`qplatformdefs.h`), which its private headers include.
 fn mkspec_dir() -> Result<PathBuf, Box<dyn std::error::Error>> {
-    let qmake = std::env::var("QMAKE").unwrap_or_else(|_| "qmake".to_owned());
+    let qmake = std::env::var("QMAKE").unwrap_or_else(|_| {
+        let found = std::process::Command::new("qmake6").arg("-v").output();
+        if found.is_ok() { "qmake6" } else { "qmake" }.to_owned()
+    });
     let query = |key: &str| -> Result<String, Box<dyn std::error::Error>> {
         let out = std::process::Command::new(&qmake)
             .args(["-query", key])

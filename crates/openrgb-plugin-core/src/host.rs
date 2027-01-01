@@ -151,7 +151,7 @@ impl Host {
                 backend,
                 handlers: Mutex::new(HashMap::new()),
                 next_id: AtomicU64::new(1),
-                notifications: Mutex::new(Gate::new()),
+                notifications: Mutex::new(Gate::new(String::new())),
             }),
         }
     }
@@ -348,14 +348,14 @@ impl Host {
     pub fn notify(&self, notification: &Notification) -> Result<(), NotifyError> {
         let clean = notification.cleaned().ok_or(NotifyError::Empty)?;
         let json = serde_json::to_string(&clean).map_err(|_| NotifyError::Unavailable)?;
-        let verdict = {
+        let (verdict, plugin) = {
             // Held during the call, so that close_notifications() waits for one in progress.
             let mut gate = self.notifications();
             let verdict = gate.check(Instant::now()).ok_or(NotifyError::Unloading)?;
             if verdict == Verdict::Send && !self.inner.backend.notify(&json) {
                 return Err(NotifyError::Unavailable);
             }
-            verdict
+            (verdict, gate.plugin.clone())
         };
         match verdict {
             Verdict::Send => Ok(()),
@@ -368,7 +368,7 @@ impl Host {
                     };
                     self.log(
                         LogLevel::Warning,
-                        format!("Too many notifications from a plugin, dropped \"{what}\""),
+                        format!("[{plugin}] Too many notifications, dropped \"{what}\""),
                     );
                 }
                 Err(NotifyError::TooMany)
@@ -376,11 +376,17 @@ impl Host {
         }
     }
 
-    /// Allows notifications (again), with a fresh limit. Used by the C ABI glue when the plugin
+    /// Allows notifications (again), with a fresh limit; `plugin` names it in the log. Used by the C ABI glue when the plugin
     /// is loaded; not meant for plugins.
     #[doc(hidden)]
-    pub fn open_notifications(&self) {
-        *self.notifications() = Gate::new();
+    pub fn open_notifications(&self, plugin: &str) {
+        *self.notifications() = Gate::new(plugin.to_owned());
+    }
+
+    /// Resets the limit, for the SDK's own tests.
+    #[doc(hidden)]
+    pub fn refill_notifications(&self) {
+        self.notifications().refill();
     }
 
     /// Refuses notifications from now on. When it returns, no call into OpenRGB is in progress.

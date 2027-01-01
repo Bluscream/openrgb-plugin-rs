@@ -9,8 +9,6 @@
 #include <QPixmap>
 #include <QSystemTrayIcon>
 
-#include <exception>
-
 namespace
 {
 // OpenRGB's tray icon is a child of its main window (OpenRGBDialog). GUI thread only.
@@ -52,10 +50,19 @@ bool RustPlugin::notify(const char* json)
         const std::string text     = spec.value("text", std::string());
         const std::string severity = spec.value("severity", std::string());
         // Dropped by Qt if this object is destroyed first.
-        runOnGui([this, title, text, severity] { showNotification(title, text, severity); }, false);
+        runOnGui([this, title, text, severity] {
+            try
+            {
+                showNotification(title, text, severity);
+            }
+            catch(...)
+            {
+                // Out of memory: lose the notification, not OpenRGB (Qt's event loop would end it).
+            }
+        }, false);
         return true;
     }
-    catch(const std::exception&)
+    catch(...)
     {
         return false;   // must not cross into Rust
     }

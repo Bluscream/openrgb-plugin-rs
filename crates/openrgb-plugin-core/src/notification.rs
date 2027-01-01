@@ -183,13 +183,16 @@ impl Limiter {
 /// State behind [`crate::Host::notify`].
 #[derive(Debug)]
 pub(crate) struct Gate {
+    /// The plugin's name, for the log.
+    pub(crate) plugin: String,
     open: bool,
     limiter: Limiter,
 }
 
 impl Gate {
-    pub(crate) const fn new() -> Self {
+    pub(crate) const fn new(plugin: String) -> Self {
         Self {
+            plugin,
             open: true,
             limiter: Limiter::new(),
         }
@@ -197,6 +200,11 @@ impl Gate {
 
     pub(crate) fn close(&mut self) {
         self.open = false;
+    }
+
+    /// Forgets what was sent; a closed gate stays closed.
+    pub(crate) fn refill(&mut self) {
+        self.limiter = Limiter::new();
     }
 
     pub(crate) fn check(&mut self, now: Instant) -> Option<Verdict> {

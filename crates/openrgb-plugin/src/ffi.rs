@@ -325,7 +325,10 @@ pub extern "C" fn orgb_rs_load(plugin: *mut c_void, host: *const OrgbHost) {
         return;
     }
     let host = inst.host.get_or_init(|| Host::new(Box::new(host))).clone();
-    host.open_notifications();
+    let name = guarded(Some(inst), "info", String::new(), || {
+        inst.plugin.info().name
+    });
+    host.open_notifications(&name);
     guarded(Some(inst), "load", (), || inst.plugin.load(host));
 }
 

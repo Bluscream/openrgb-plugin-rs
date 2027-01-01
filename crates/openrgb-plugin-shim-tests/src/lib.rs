@@ -42,7 +42,9 @@ struct ShimTest;
 
 impl Plugin for ShimTest {
     fn info(&self) -> PluginInfo {
-        PluginInfo::new("ShimTestPlugin", "Shim test")
+        let mut info = PluginInfo::new("ShimTestPlugin", "Shim test");
+        info.icon_png = include_bytes!("../../../docs/icon.png").to_vec();
+        info
     }
 
     fn load(&self, host: Host) {
@@ -158,6 +160,15 @@ pub unsafe extern "C" fn shim_test_notify(
         Some(Err(NotifyError::Empty)) => 4,
         Some(Err(_)) => 3,
         None => 5,
+    }
+}
+
+/// Resets the notification limit, so that the harness can keep calls reaching the shim.
+#[allow(unsafe_code)] // only the symbol name, looked up by the harness; no unsafe code runs
+#[unsafe(no_mangle)]
+pub extern "C" fn shim_test_refill_notifications() {
+    if let Some(host) = &*HOST.lock().unwrap_or_else(PoisonError::into_inner) {
+        host.refill_notifications();
     }
 }
 

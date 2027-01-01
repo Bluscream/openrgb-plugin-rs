@@ -22,6 +22,7 @@
 #include <QApplication>
 #include <QLibrary>
 #include <QPluginLoader>
+#include <QPointer>
 
 #include <algorithm>
 #include <atomic>
@@ -334,7 +335,12 @@ std::string checkNotifications(int scenario, Notify notify, FakeApi* api)
 #else
         const std::string body = "info &lt;b&gt;text&lt;/b&gt; \xC3\xA4";
 #endif
-        const std::vector<std::string> expected = {"1|Shim test|" + body, "2|Warning|from a thread", "3|Error|x"};
+        #ifdef Q_OS_WIN
+        const std::string info = "0";   // with the plugin's own icon
+#else
+        const std::string info = "1";
+#endif
+        const std::vector<std::string> expected = {info + "|Shim test|" + body, "2|Warning|from a thread", "3|Error|x"};
         return tray.shown() == expected ? "" : "wrong title, text, order or severity: " + tray.shown()[0];
     }
     if(scenario == 7)
@@ -351,7 +357,7 @@ std::string checkNotifications(int scenario, Notify notify, FakeApi* api)
         }
         return api->logged("Too many notifications") == 1 ? "" : "the limit was not logged exactly once";
     }
-    // 8: left in the queue for the unload.
+    // 8 and 10: left in the queue for the unload.
     return notify(0, "late", "x") == SENT ? "" : "not queued";
 }
 
@@ -363,7 +369,7 @@ std::string checkNotifications(int scenario, Notify notify, FakeApi* api)
 //   2 disabled while OpenRGB runs (pages drop on unregistration)
 //   3 a device removed while the plugin runs, then quit
 //   4 modes
-//   5 to 9 notifications, with fake_tray.cpp as the desktop's tray
+//   5 to 10 notifications, with fake_tray.cpp as the desktop's tray
 // Returns 0 when the contract held, else 1 with a description in `out`.
 extern "C" int shim_harness_run(const char* plugin_path, int scenario, size_t expected_devices,
                                 char* out, size_t out_len)
@@ -393,7 +399,8 @@ extern "C" int shim_harness_run(const char* plugin_path, int scenario, size_t ex
     auto set_keep = reinterpret_cast<void (*)(bool)>(lib.resolve("shim_test_set_keep_devices"));
     auto drop_one = reinterpret_cast<bool (*)()>(lib.resolve("shim_test_drop_one_device"));
     auto notify   = reinterpret_cast<Notify>(lib.resolve("shim_test_notify"));
-    if(set_keep == nullptr || drop_one == nullptr || notify == nullptr)
+    auto refill   = reinterpret_cast<void (*)()>(lib.resolve("shim_test_refill_notifications"));
+    if(set_keep == nullptr || drop_one == nullptr || notify == nullptr || refill == nullptr)
     {
         report(out, out_len, "test controls not exported: " + lib.errorString().toStdString());
         return 1;
@@ -459,8 +466,9 @@ extern "C" int shim_harness_run(const char* plugin_path, int scenario, size_t ex
     }
 
     std::atomic<bool>        stop = false;
+    std::atomic<size_t>      sent = 0;
     std::vector<std::thread> senders;
-    if(scenario >= 5 && scenario <= 8)
+    if((scenario >= 5 && scenario <= 8) || scenario == 10)
     {
         const std::string problem = checkNotifications(scenario, notify, api);
         if(!problem.empty())
@@ -477,11 +485,21 @@ extern "C" int shim_harness_run(const char* plugin_path, int scenario, size_t ex
             senders.emplace_back([&] {
                 while(!stop)
                 {
-                    notify(0, "thread", "x");
+                    refill();   // without it the limit would keep calls from reaching the shim
+                    sent += notify(0, "thread", "x") == SENT ? 1 : 0;
                 }
             });
         }
-        std::this_thread::sleep_for(std::chrono::milliseconds(20));
+        // Unload in the middle of it, not before the threads run.
+        for(int i = 0; i < 2000 && sent < 200; i++)
+        {
+            std::this_thread::sleep_for(std::chrono::milliseconds(1));
+        }
+        if(sent < 200)
+        {
+            const std::lock_guard lock(g_mutex);
+            violation("the sending threads did not reach the shim");
+        }
     }
 
     const bool quitting = scenario != 2;
@@ -494,6 +512,19 @@ extern "C" int shim_harness_run(const char* plugin_path, int scenario, size_t ex
     {
         const std::lock_guard lock(g_mutex);
         violation("a notification was accepted after the unload");
+    }
+    if(scenario == 10)
+    {
+        // As OpenRGB does: the loader deletes the plugin object and unloads the library while the
+        // notification is still queued. Nothing of the plugin may be called from here on.
+        const QPointer<QObject> object(loader.instance());
+        lib.unload();
+        loader.unload();
+        if(!object.isNull())
+        {
+            const std::lock_guard lock(g_mutex);
+            violation("the plugin object was not deleted");
+        }
     }
     settle();
     stop = true;
