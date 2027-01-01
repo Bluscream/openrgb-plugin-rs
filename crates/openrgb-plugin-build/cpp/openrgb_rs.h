@@ -87,6 +87,10 @@ typedef struct OrgbHost
     int32_t  (*send_message)(void* ctx, const char* to, const char* topic, const char* json);
     // Why OpenRGB would refuse this plugin library, "" if it fits. Does not load it.
     char*    (*check_plugin_file)(void* ctx, const char* path);
+
+    // The device-specific settings a controller offers, as its driver describes them (JSON
+    // object), "null" for stale ids.
+    char*    (*controller_configuration_schema)(void* ctx, uint64_t id);
 } OrgbHost;
 
 // Implemented by the Rust plugin.

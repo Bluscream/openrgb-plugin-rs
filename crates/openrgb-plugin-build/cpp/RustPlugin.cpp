@@ -190,6 +190,9 @@ RustPlugin::RustPlugin()
     host_.plugins               = [](void* c) { return copyString(self(c)->pluginsJson()); };
     host_.send_message          = [](void* c, const char* to, const char* t, const char* j) { return self(c)->sendMessage(to, t, j) ? 1 : 0; };
     host_.check_plugin_file     = [](void* c, const char* p) { return copyString(self(c)->checkPluginFile(p)); };
+    host_.controller_configuration_schema = [](void* c, uint64_t id) {
+        return copyString(self(c)->controllerConfigurationSchema(id));
+    };
 }
 
 RustPlugin::~RustPlugin()

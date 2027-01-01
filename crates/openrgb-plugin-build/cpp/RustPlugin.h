@@ -103,6 +103,7 @@ public:
     bool        notify(const char* json);
     std::string pluginsJson();
     std::string checkPluginFile(const char* path);
+    std::string controllerConfigurationSchema(uint64_t id);
     bool        sendMessage(const char* to, const char* topic, const char* json);
 
     void        deviceChanged(uint64_t rust_id);   // from OpenRGB's device callbacks

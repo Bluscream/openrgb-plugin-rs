@@ -223,6 +223,20 @@ pub unsafe extern "C" fn shim_test_plugin_fits(path: *const std::ffi::c_char) ->
     })
 }
 
+/// Whether the first device's configuration schema arrives, and none for a stale id.
+#[allow(unsafe_code)] // only the symbol name, looked up by the harness; no unsafe code runs
+#[unsafe(no_mangle)]
+pub extern "C" fn shim_test_reads_schema() -> bool {
+    let host = HOST.lock().unwrap_or_else(PoisonError::into_inner).clone();
+    host.is_some_and(|h| {
+        let id = h.controllers().first().map_or(0, |c| c.id);
+        let schema = h.controller_configuration_schema(id);
+        schema["sleep"]["battery_percent"] == 42
+            && schema["sleep"]["title"] == "bad \u{FFFD}"
+            && h.controller_configuration_schema(1).is_null()
+    })
+}
+
 /// Resets the counters behind it and returns messages received * 100 + changes of the plugin list.
 #[allow(unsafe_code)] // only the symbol name, looked up by the harness; no unsafe code runs
 #[unsafe(no_mangle)]

@@ -54,6 +54,11 @@ public:
     explicit FakeController(std::string n) : name(std::move(n)) {}
 
     std::string GetName() override { return name; }
+    nlohmann::json GetDeviceSpecificConfigurationSchema() override
+    {
+        // Text from a device need not be valid UTF-8.
+        return {{"sleep", {{"battery_percent", 42}, {"title", "bad \xFF"}}}};
+    }
     void        RegisterUpdateCallback(RGBControllerCallback, void* arg) override { callbacks.push_back(arg); }
     void        UnregisterUpdateCallback(void* arg) override
     {
@@ -147,6 +152,15 @@ public:
             violation("controller '" + c->name + "' deleted while still registered");
         }
         c->deleted = true;
+    }
+
+    std::vector<RGBControllerInterface*> GetRGBControllers() override
+    {
+        const std::lock_guard lock(g_mutex);
+        std::vector<RGBControllerInterface*> list;
+        std::copy_if(created.begin(), created.end(), std::back_inserter(list),
+                     [](FakeController* c) { return c->registered; });
+        return list;
     }
 
     nlohmann::json GetSettings(std::string key) override
@@ -476,6 +490,10 @@ extern "C" int shim_harness_run(const char* plugin_path, int scenario, size_t ex
             if(!fits(plugin_path))
             {
                 return "the plugin's own library was refused";
+            }
+            if(!reinterpret_cast<bool (*)()>(lib.resolve("shim_test_reads_schema"))())
+            {
+                return "the configuration schema did not arrive";
             }
             const QByteArray qt = QLibraryInfo::path(QLibraryInfo::PluginsPath).toUtf8();
 #ifdef Q_OS_WIN

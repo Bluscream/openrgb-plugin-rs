@@ -118,6 +118,10 @@ pub trait Backend: Send + Sync {
     fn notify(&self, _json: &str) -> bool {
         false
     }
+    /// The schema of a device's own settings as JSON (`null` when there is none).
+    fn controller_configuration_schema(&self, _id: u64) -> String {
+        "null".to_owned()
+    }
     /// Reads a plugin library's metadata without loading it.
     ///
     /// # Errors
@@ -268,6 +272,15 @@ impl Host {
             .into_iter()
             .map(Color::from_openrgb)
             .collect()
+    }
+
+    /// What a device's driver says about the settings only this device has (OpenRGB's "Edit
+    /// Device" dialog is built from it). Read-only, computed by the driver on each call;
+    /// `Value::Null` for devices without any and for stale ids.
+    #[must_use]
+    pub fn controller_configuration_schema(&self, id: u64) -> serde_json::Value {
+        serde_json::from_str(&self.inner.backend.controller_configuration_schema(id))
+            .unwrap_or_default()
     }
 
     /// OpenRGB's configuration directory, e.g. `%APPDATA%\OpenRGB`.

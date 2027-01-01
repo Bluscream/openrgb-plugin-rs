@@ -240,6 +240,17 @@ uint32_t RustPlugin::controllerGetColors(uint64_t id, uint32_t* out, uint32_t ca
     return count;
 }
 
+std::string RustPlugin::controllerConfigurationSchema(uint64_t id)
+{
+    RGBControllerInterface* c = liveController(id);
+    if(c == nullptr)
+    {
+        return "null";
+    }
+    // A driver may put text from a device into it: replace invalid UTF-8 instead of throwing.
+    return c->GetDeviceSpecificConfigurationSchema().dump(-1, ' ', false, nlohmann::json::error_handler_t::replace);
+}
+
 void RustPlugin::controllerCallback(void* self, unsigned int reason, void*)
 {
     switch(reason)
