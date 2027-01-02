@@ -178,7 +178,8 @@ fn never_replaces_a_file() {
         install_with(&s.host, HASS, &net),
         Err(Error::AlreadyInstalled(_))
     ));
-    // Also when it appears after the first look.
+    // Also when it appears after the first look. What a cut off installation left is cleaned up.
+    std::fs::write(path.with_extension("dll.part"), b"half").unwrap();
     assert!(matches!(
         place(&s.dir.0.join("plugins"), DLL, b"new"),
         Err(Error::AlreadyInstalled(_))
@@ -278,7 +279,7 @@ fn only_a_click_gives_consent() {
 }
 
 /// Downloads every real release into a temporary folder: `cargo test -- --ignored live_`.
-#[cfg(windows)]
+#[cfg(all(windows, target_arch = "x86_64"))]
 #[test]
 #[ignore = "needs the internet"]
 fn live_every_release_installs() {

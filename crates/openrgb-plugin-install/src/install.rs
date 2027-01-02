@@ -212,24 +212,31 @@ fn check_library(host: &Host, name: &str, dll: &[u8]) -> Result<(), Error> {
     host.check_plugin_file(&path).map_err(Error::Incompatible)
 }
 
-/// Writes the library, or leaves nothing behind.
+/// Writes the library, or leaves nothing behind. It gets its name only once it is complete, so
+/// that a crash or power cut cannot leave half a library under it.
 fn place(dir: &Path, name: &str, data: &[u8]) -> Result<(), Error> {
     std::fs::create_dir_all(dir).map_err(io(dir))?;
-    let path = dir.join(name);
-    let mut file = std::fs::OpenOptions::new()
+    let part = dir.join(format!("{name}.part"));
+    let target = dir.join(name);
+    let _ = std::fs::remove_file(&part); // of an installation that was cut off
+    let result = std::fs::OpenOptions::new()
         .write(true)
-        .create_new(true) // never an existing file, also not one that appeared meanwhile
-        .open(&path)
-        .map_err(|source| match source.kind() {
-            std::io::ErrorKind::AlreadyExists => Error::AlreadyInstalled(name.to_owned()),
-            _ => io(&path)(source),
-        })?;
-    let written = file.write_all(data).and_then(|()| file.sync_all());
-    drop(file);
-    written.map_err(|source| {
-        let _ = std::fs::remove_file(&path);
-        io(&path)(source)
-    })
+        .create_new(true)
+        .open(&part)
+        .and_then(|mut file| {
+            file.write_all(data)?;
+            file.sync_all()
+        })
+        .map_err(io(&part))
+        // Unlike a rename, a link never replaces a file, also not one that appeared meanwhile.
+        .and_then(|()| {
+            std::fs::hard_link(&part, &target).map_err(|source| match source.kind() {
+                std::io::ErrorKind::AlreadyExists => Error::AlreadyInstalled(name.to_owned()),
+                _ => io(&target)(source),
+            })
+        });
+    let _ = std::fs::remove_file(&part);
+    result
 }
 
 #[cfg(test)]

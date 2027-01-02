@@ -148,6 +148,28 @@ char* copyString(const std::string& s)
 }
 }
 
+namespace
+{
+void discard(int) {}
+void discard(char* s) { delete[] s; }
+
+// An exception must not unwind into Rust: that would end OpenRGB. Returns the fallback instead.
+template<typename T, typename Call>
+T guarded(T fallback, Call call)
+{
+    try
+    {
+        T result = call();
+        discard(fallback);
+        return result;
+    }
+    catch(...)
+    {
+        return fallback;
+    }
+}
+}
+
 RustPlugin::RustPlugin()
 {
     rust_ = orgb_rs_new();
@@ -187,11 +209,18 @@ RustPlugin::RustPlugin()
     host_.device_get_mode       = [](void* c, uint64_t d) { return self(c)->deviceGetMode(d); };
     host_.device_set_mode       = [](void* c, uint64_t d, uint32_t m) { self(c)->deviceSetMode(d, m); };
     host_.notify                = [](void* c, const char* j) { return self(c)->notify(j) ? 1 : 0; };
-    host_.plugins               = [](void* c) { return copyString(self(c)->pluginsJson()); };
-    host_.send_message          = [](void* c, const char* to, const char* t, const char* j) { return self(c)->sendMessage(to, t, j) ? 1 : 0; };
-    host_.check_plugin_file     = [](void* c, const char* p) { return copyString(self(c)->checkPluginFile(p)); };
+    host_.plugins               = [](void* c) {
+        return guarded(copyString("[]"), [&] { return copyString(self(c)->pluginsJson()); });
+    };
+    host_.send_message          = [](void* c, const char* to, const char* t, const char* j) {
+        return guarded(0, [&] { return self(c)->sendMessage(to, t, j) ? 1 : 0; });
+    };
+    host_.check_plugin_file     = [](void* c, const char* p) {
+        return guarded(copyString("cannot be checked"), [&] { return copyString(self(c)->checkPluginFile(p)); });
+    };
     host_.controller_configuration_schema = [](void* c, uint64_t id) {
-        return copyString(self(c)->controllerConfigurationSchema(id));
+        // Runs a device driver's code.
+        return guarded(copyString("null"), [&] { return copyString(self(c)->controllerConfigurationSchema(id)); });
     };
 }
 

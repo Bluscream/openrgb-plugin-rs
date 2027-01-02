@@ -34,7 +34,11 @@ void RustPlugin::announce(bool present)
     QVariantMap   plugins = registry();
     if(present)
     {
-        plugins.insert(key, QVariant::fromValue<QObject*>(this));
+        // A second copy of a plugin does not take over the address of the first.
+        if(!plugins.contains(key))
+        {
+            plugins.insert(key, QVariant::fromValue<QObject*>(this));
+        }
     }
     else if(plugins.value(key).value<QObject*>() == this)   // not a second copy of the plugin
     {

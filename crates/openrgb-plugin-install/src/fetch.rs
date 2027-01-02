@@ -4,7 +4,7 @@ use crate::Error;
 use std::io::Read;
 use std::sync::atomic::{AtomicBool, Ordering};
 
-#[cfg(windows)]
+#[cfg(all(windows, target_arch = "x86_64"))]
 pub(crate) use https::Https;
 
 /// What [`crate::install`] needs from the network; replaced in tests.
@@ -30,7 +30,7 @@ pub(crate) fn allowed(url: &str) -> bool {
         })
 }
 
-#[cfg(windows)]
+#[cfg(all(windows, target_arch = "x86_64"))]
 mod https {
     use super::{Fetch, allowed, read_cancellable, retry};
     use crate::Error;
@@ -41,7 +41,9 @@ mod https {
     const MAX_REDIRECTS: usize = 5;
     /// Until an answer starts; OpenRGB may have to wait this long when it quits.
     const ANSWER: Duration = Duration::from_secs(10);
-    const DOWNLOAD: Duration = Duration::from_secs(120);
+    const DOWNLOAD: Duration = Duration::from_secs(90);
+    /// Without any data for this long the download counts as broken.
+    const STALLED: Duration = Duration::from_secs(5);
 
     pub(crate) struct Https<'a> {
         agent: ureq::Agent,
@@ -59,9 +61,11 @@ mod https {
                 // Followed by hand, so that every hop is checked.
                 .max_redirects(0)
                 .http_status_as_error(false)
+                .timeout_resolve(Some(ANSWER))
                 .timeout_connect(Some(ANSWER))
                 .timeout_recv_response(Some(ANSWER))
                 .timeout_recv_body(Some(DOWNLOAD))
+                .timeout_per_read(Some(STALLED))
                 .user_agent("openrgb-plugin-install")
                 .tls_config(tls)
                 .build();
@@ -129,7 +133,7 @@ mod https {
 }
 
 /// Tries again after a broken connection, but not after an answer that was wrong.
-#[cfg_attr(not(windows), allow(dead_code))] // only Windows downloads
+#[cfg_attr(not(all(windows, target_arch = "x86_64")), allow(dead_code))] // only Windows downloads
 fn retry<T>(mut attempt: impl FnMut() -> Result<T, Error>) -> Result<T, Error> {
     for pause_ms in [500, 2000] {
         match attempt() {
@@ -143,7 +147,7 @@ fn retry<T>(mut attempt: impl FnMut() -> Result<T, Error>) -> Result<T, Error> {
 }
 
 /// Reads in pieces and gives up in between when `cancel` is set.
-#[cfg_attr(not(windows), allow(dead_code))] // only Windows downloads
+#[cfg_attr(not(all(windows, target_arch = "x86_64")), allow(dead_code))] // only Windows downloads
 pub(crate) fn read_cancellable(
     mut reader: impl Read,
     limit: u64,

@@ -405,7 +405,7 @@ impl Host {
     }
 
     /// Whether the library at `path` is an OpenRGB plugin that fits this OpenRGB (plugin
-    /// interface, API version, Qt version, processor). Reads the file without loading it.
+    /// interface, API version, Qt version). Reads the file without loading it.
     ///
     /// # Errors
     /// Why it does not fit, as a phrase for the user.

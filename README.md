@@ -171,7 +171,8 @@ can offer to install it. Plugins that don't use the crate don't carry its downlo
 - `state(host, KnownPlugin::HomeAssistant)` tells whether it is running, disabled, installed but not
   reachable, or missing.
 - `Prompt::open` asks the user: install automatically, open the release page, or no.
-- `install(host, consent)` needs the `Consent` that only the click on "Install automatically" gives.
+- `install(host, consent, &cancel)` needs the `Consent` that only the click on "Install automatically" gives.
+  It blocks, so call it on a thread of its own; `Plugin::unload` has to set `cancel` and join that thread.
 
 What it does and does not do:
 
