@@ -2,6 +2,7 @@
 
 use crate::Error;
 use std::io::Read;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 #[cfg(windows)]
 pub(crate) use https::Https;
@@ -31,18 +32,24 @@ pub(crate) fn allowed(url: &str) -> bool {
 
 #[cfg(windows)]
 mod https {
-    use super::{Fetch, allowed, read_limited, retry};
+    use super::{Fetch, allowed, read_cancellable, retry};
     use crate::Error;
+    use std::sync::atomic::{AtomicBool, Ordering};
     use std::time::Duration;
     use ureq::tls::{RootCerts, TlsConfig, TlsProvider};
 
     const MAX_REDIRECTS: usize = 5;
-    const TIMEOUT: Duration = Duration::from_secs(120);
+    /// Until an answer starts; OpenRGB may have to wait this long when it quits.
+    const ANSWER: Duration = Duration::from_secs(10);
+    const DOWNLOAD: Duration = Duration::from_secs(120);
 
-    pub(crate) struct Https(ureq::Agent);
+    pub(crate) struct Https<'a> {
+        agent: ureq::Agent,
+        cancel: &'a AtomicBool,
+    }
 
-    impl Https {
-        pub(crate) fn new() -> Self {
+    impl<'a> Https<'a> {
+        pub(crate) fn new(cancel: &'a AtomicBool) -> Self {
             let tls = TlsConfig::builder()
                 .provider(TlsProvider::NativeTls)
                 .root_certs(RootCerts::PlatformVerifier)
@@ -52,18 +59,26 @@ mod https {
                 // Followed by hand, so that every hop is checked.
                 .max_redirects(0)
                 .http_status_as_error(false)
-                .timeout_global(Some(TIMEOUT))
+                .timeout_connect(Some(ANSWER))
+                .timeout_recv_response(Some(ANSWER))
+                .timeout_recv_body(Some(DOWNLOAD))
                 .user_agent("openrgb-plugin-install")
                 .tls_config(tls)
                 .build();
-            Self(config.new_agent())
+            Self {
+                agent: config.new_agent(),
+                cancel,
+            }
         }
 
         fn request(&self, url: &str) -> Result<ureq::http::Response<ureq::Body>, Error> {
+            if self.cancel.load(Ordering::Relaxed) {
+                return Err(Error::Cancelled);
+            }
             if !allowed(url) {
                 return Err(Error::Address(url.to_owned()));
             }
-            self.0
+            self.agent
                 .get(url)
                 .call()
                 .map_err(|e| Error::Download(e.to_string()))
@@ -79,7 +94,7 @@ mod https {
             .map(str::to_owned)
     }
 
-    impl Https {
+    impl Https<'_> {
         fn download(&self, url: &str, limit: u64) -> Result<Vec<u8>, Error> {
             let mut url = url.to_owned();
             for _ in 0..=MAX_REDIRECTS {
@@ -91,13 +106,13 @@ mod https {
                 if response.status() != 200 {
                     return Err(Error::Release(format!("HTTP {}", response.status())));
                 }
-                return read_limited(response.into_body().into_reader(), limit);
+                return read_cancellable(response.into_body().into_reader(), limit, self.cancel);
             }
             Err(Error::Release("too many redirects".to_owned()))
         }
     }
 
-    impl Fetch for Https {
+    impl Fetch for Https<'_> {
         fn redirect(&self, url: &str) -> Result<String, Error> {
             retry(|| {
                 let response = self.request(url)?;
@@ -125,6 +140,32 @@ fn retry<T>(mut attempt: impl FnMut() -> Result<T, Error>) -> Result<T, Error> {
         }
     }
     attempt()
+}
+
+/// Reads in pieces and gives up in between when `cancel` is set.
+#[cfg_attr(not(windows), allow(dead_code))] // only Windows downloads
+pub(crate) fn read_cancellable(
+    mut reader: impl Read,
+    limit: u64,
+    cancel: &AtomicBool,
+) -> Result<Vec<u8>, Error> {
+    let mut data = Vec::new();
+    loop {
+        if cancel.load(Ordering::Relaxed) {
+            return Err(Error::Cancelled);
+        }
+        let read = reader
+            .by_ref()
+            .take(64 * 1024)
+            .read_to_end(&mut data)
+            .map_err(|e| Error::Download(e.to_string()))?;
+        if data.len() as u64 > limit {
+            return Err(Error::Release("a file is too large".to_owned()));
+        }
+        if read == 0 {
+            return Ok(data);
+        }
+    }
 }
 
 pub(crate) fn read_limited(reader: impl Read, limit: u64) -> Result<Vec<u8>, Error> {
@@ -185,6 +226,19 @@ mod tests {
         });
         assert!(wrong.is_err());
         assert_eq!(calls, 1);
+    }
+
+    #[test]
+    fn downloads_can_be_cancelled() {
+        let cancel = AtomicBool::new(false);
+        let data = vec![7; 200_000];
+        assert_eq!(read_cancellable(&data[..], 200_000, &cancel).unwrap(), data);
+        assert!(read_cancellable(&data[..], 199_999, &cancel).is_err());
+        cancel.store(true, Ordering::Relaxed);
+        assert!(matches!(
+            read_cancellable(&data[..], 200_000, &cancel),
+            Err(Error::Cancelled)
+        ));
     }
 
     #[test]

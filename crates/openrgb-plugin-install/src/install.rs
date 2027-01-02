@@ -7,6 +7,7 @@ use openrgb_plugin_core::Host;
 use sha2::{Digest, Sha256};
 use std::io::{Cursor, Write};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::AtomicBool;
 
 const MAX_ARCHIVE: u64 = 64 * 1024 * 1024;
 const MAX_FILE: u64 = 128 * 1024 * 1024;
@@ -37,6 +38,9 @@ pub enum Error {
     /// The plugin does not fit this OpenRGB.
     #[error("the plugin does not fit this OpenRGB: {0}")]
     Incompatible(String),
+    /// The caller stopped it.
+    #[error("the installation was cancelled")]
+    Cancelled,
     /// Writing failed.
     #[error("could not write {path}: {source}")]
     Io {
@@ -82,20 +86,23 @@ impl std::fmt::Display for Installed {
 /// loading it) OpenRGB's plugin interface, API version and Qt. Existing files are never
 /// replaced. OpenRGB loads the plugin at its next start.
 ///
+/// Set `cancel` in [`openrgb_plugin_core::Plugin::unload`] and then join the thread, or OpenRGB
+/// has to wait for the download when it quits.
+///
 /// The checksum comes from the same release page: it protects against broken downloads, not
 /// against someone who can publish releases there.
 ///
 /// # Errors
 /// See [`Error`].
 #[allow(clippy::needless_pass_by_value)] // a consent is good for one installation
-pub fn install(host: &Host, consent: Consent) -> Result<Installed, Error> {
+pub fn install(host: &Host, consent: Consent, cancel: &AtomicBool) -> Result<Installed, Error> {
     #[cfg(all(windows, target_arch = "x86_64"))]
     {
-        install_with(host, consent.0, &crate::fetch::Https::new())
+        install_with(host, consent.0, &crate::fetch::Https::new(cancel))
     }
     #[cfg(not(all(windows, target_arch = "x86_64")))]
     {
-        let _ = (host, consent.0);
+        let _ = (host, consent.0, cancel);
         Err(Error::Unsupported)
     }
 }

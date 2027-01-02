@@ -29,6 +29,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     let harness = manifest.join("cpp/harness.cpp");
     println!("cargo::rerun-if-changed={}", harness.display());
+    let render = manifest.join("cpp/render.cpp");
+    println!("cargo::rerun-if-changed={}", render.display());
     let tray = manifest.join("cpp/fake_tray.cpp");
     println!("cargo::rerun-if-changed={}", tray.display());
     println!(
@@ -62,6 +64,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         .include(mkspec_dir()?)
         .file(&harness)
         .file(&tray)
+        .file(&render)
         .define("QT_NO_DEBUG", None)
         // The generated stubs ignore their parameters.
         .warnings(false);

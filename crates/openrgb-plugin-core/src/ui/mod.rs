@@ -186,7 +186,7 @@ pub struct Row {
     pub checked: Option<bool>,
     /// Remaining cells.
     pub cells: Vec<String>,
-    /// Tooltip of the checkbox.
+    /// Tooltip of the whole row (up to SDK 0.4 of the checkbox only).
     #[serde(skip_serializing_if = "String::is_empty")]
     pub tooltip: String,
 }

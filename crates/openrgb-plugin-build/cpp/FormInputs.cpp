@@ -339,6 +339,7 @@ void FormWidget::fillTable(QTableWidget* table, const nlohmann::json& rows)
         for(const auto& cell : cells)
         {
             auto* text = new QTableWidgetItem(QString::fromStdString(cell));
+            text->setToolTip(qs(row, "tooltip"));
             text->setData(Qt::UserRole, qs(row, "key"));   // reported by "clicked"
             table->setItem(r, col++, text);
         }

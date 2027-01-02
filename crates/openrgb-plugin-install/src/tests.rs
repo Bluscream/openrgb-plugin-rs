@@ -284,8 +284,12 @@ fn only_a_click_gives_consent() {
 fn live_every_release_installs() {
     for plugin in KnownPlugin::ALL {
         let s = setup(&format!("live-{plugin:?}"), true, "[]");
-        let done = install_with(&s.host, plugin, &crate::fetch::Https::new())
-            .unwrap_or_else(|e| panic!("{plugin:?}: {e}"));
+        let done = install_with(
+            &s.host,
+            plugin,
+            &crate::fetch::Https::new(&AtomicBool::new(false)),
+        )
+        .unwrap_or_else(|e| panic!("{plugin:?}: {e}"));
         println!("{done} {:?}", s.plugin_files());
         assert_eq!(s.plugin_files(), [format!("{}.dll", plugin.stem())]);
     }
