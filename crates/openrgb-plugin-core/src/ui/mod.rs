@@ -9,7 +9,7 @@ mod update;
 mod widgets;
 mod window;
 
-pub use update::{Event, Update};
+pub use update::{Alert, Event, Update};
 pub use widgets::{
     Canvas, ColorList, ColorPick, Combo, Float, FontFile, Highlight, ListRow, ListView, Menu,
     MenuEntry, Page, Panel, Range, Scroll, Slider, Split, Tabs, TextArea, Toggle, Tool,

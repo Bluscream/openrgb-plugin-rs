@@ -304,6 +304,13 @@ bool FormWidget::apply(const nlohmann::json& update)
             fillTable(t, update["rows"]);
         }
     }
+    if(update.contains("alerts"))
+    {
+        if(auto* t = qobject_cast<QTableWidget*>(w))
+        {
+            markAlerts(t, update["alerts"]);
+        }
+    }
     if(update.contains("items"))
     {
         replaceItems(w, update["items"]);

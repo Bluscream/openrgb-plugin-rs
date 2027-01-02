@@ -68,6 +68,7 @@ private:
     QWidget*       buildPage(const nlohmann::json& page, QWidget* parent);
     QWidget*       buildHeader(const nlohmann::json& page, QWidget* parent);
     void           fillTable(QTableWidget* table, const nlohmann::json& rows);
+    void           markAlerts(QTableWidget* table, const nlohmann::json& alerts);
     void           replaceItems(QWidget* container, const nlohmann::json& items);
     void           updatePages(QTabWidget* tabs, const nlohmann::json& pages);
     void           setCurrentPage(QTabWidget* tabs, const std::string& key);

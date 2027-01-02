@@ -4,6 +4,15 @@ use super::{Item, Page, Row};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
+/// A table cell whose text is shown in red, as something that needs attention.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct Alert {
+    /// [`Row::key`]
+    pub key: String,
+    /// Index into [`Row::cells`]
+    pub cell: usize,
+}
+
 /// Change to one item, addressed by id. Unset fields stay as they are.
 #[derive(Debug, Clone, Default, Serialize)]
 pub struct Update {
@@ -19,6 +28,9 @@ pub struct Update {
     /// New table rows
     #[serde(skip_serializing_if = "Option::is_none")]
     pub rows: Option<Vec<Row>>,
+    /// Cells of a table to show in red; all others are shown normally. New `rows` start without.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub alerts: Option<Vec<Alert>>,
     /// Enable or disable the item
     #[serde(skip_serializing_if = "Option::is_none")]
     pub enabled: Option<bool>,

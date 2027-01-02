@@ -19,6 +19,7 @@
 #include <QTableWidget>
 #include <QToolButton>
 
+#include <algorithm>
 #include <limits>
 
 using namespace orgb_form;
@@ -344,6 +345,34 @@ void FormWidget::fillTable(QTableWidget* table, const nlohmann::json& rows)
             table->setItem(r, col++, text);
         }
         r++;
+    }
+    applying_--;
+}
+
+// Alert: {"key": row key, "cell": index into "cells"}.
+void FormWidget::markAlerts(QTableWidget* table, const nlohmann::json& alerts)
+{
+    applying_++;
+    // Readable on the dark and the light theme.
+    const bool   dark = table->palette().color(QPalette::Base).lightness() < 128;
+    const QBrush red(dark ? QColor(0xFF, 0x6B, 0x6B) : QColor(0xC6, 0x28, 0x28));
+    for(int row = 0; row < table->rowCount(); row++)
+    {
+        int cell = 0;
+        for(int column = 0; column < table->columnCount(); column++)
+        {
+            QTableWidgetItem* item = table->item(row, column);
+            if(item == nullptr || item->flags().testFlag(Qt::ItemIsUserCheckable) && item->data(Qt::CheckStateRole).isValid())
+            {
+                continue;   // the checkbox is not one of the cells
+            }
+            const std::string key   = item->data(Qt::UserRole).toString().toStdString();
+            const bool        alert = std::any_of(alerts.begin(), alerts.end(), [&](const nlohmann::json& a) {
+                return a.value("key", std::string()) == key && a.value("cell", -1) == cell;
+            });
+            item->setForeground(alert ? red : QBrush());
+            cell++;
+        }
     }
     applying_--;
 }
